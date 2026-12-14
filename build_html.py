@@ -923,9 +923,10 @@ def build_html(stocks):
 
 <script>
 const SECTORS = {sector_meta_json};
-// [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap(억원), price, changeRate, subInd, products, themes]
+// [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap(억원), price, changeRate, subInd, products, themes, tradingValue(백만원)]
 const STOCKS = {stocks_json};
 let MARKET_TREND = {trend_json};
+let CURRENT_UPDATED_AT = "{generated_at}";
 
 const state = {{
   search: '',
@@ -1342,6 +1343,17 @@ async function refreshPrices(isManual = false) {{
     const res = await fetch('./prices.json?t=' + Date.now(), {{ cache: 'no-store' }});
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
+    // Never roll back to an older cached prices.json
+    if (data.updated_at && CURRENT_UPDATED_AT && data.updated_at < CURRENT_UPDATED_AT) {{
+      if (isManual) {{
+        btn.textContent = '이미 최신 시세입니다';
+        setTimeout(() => {{
+          btn.textContent = '시세 새로고침';
+          btn.disabled = false;
+        }}, 1800);
+      }}
+      return;
+    }}
     const map = data.prices || {{}};
     let updated = 0;
     for (const s of STOCKS) {{
@@ -1358,6 +1370,7 @@ async function refreshPrices(isManual = false) {{
       MARKET_TREND = data.market_trend;
     }}
     if (data.updated_at) {{
+      CURRENT_UPDATED_AT = data.updated_at;
       document.getElementById('updatedAt').textContent = data.updated_at;
     }}
     render();
