@@ -406,6 +406,15 @@ def build_html(stocks):
         ensure_ascii=False,
     )
     stocks_json = json.dumps(compact_stocks, ensure_ascii=False, separators=(",", ":"))
+    prices_file = BASE_DIR / "prices.json"
+    initial_trend = {}
+    if prices_file.exists():
+        try:
+            with open(prices_file, encoding="utf-8") as pf:
+                initial_trend = json.load(pf).get("market_trend", {})
+        except Exception:
+            initial_trend = {}
+    trend_json = json.dumps(initial_trend, ensure_ascii=False, separators=(",", ":"))
     generated_at = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
 
     html_doc = f"""<!DOCTYPE html>
@@ -493,6 +502,68 @@ def build_html(stocks):
   }}
   .btn:hover {{ border-color: var(--accent); color: var(--accent); }}
   .btn.active {{ background: var(--accent); color: #fff; border-color: var(--accent); }}
+
+  /* Market Supply/Demand Trend bar */
+  .trend-row {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }}
+  .trend-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 16px;
+  }}
+  .trend-head {{
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .trend-title {{
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 800;
+    font-size: 0.96rem;
+  }}
+  .trend-idx {{
+    font-size: 0.92rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }}
+  .trend-unit {{
+    font-size: 0.72rem;
+    color: var(--muted);
+    font-weight: 500;
+  }}
+  .trend-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }}
+  .trend-cell {{
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 8px 6px;
+    text-align: center;
+  }}
+  .trend-cell-label {{
+    font-size: 0.74rem;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 3px;
+  }}
+  .trend-cell-val {{
+    font-size: 0.9rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }}
 
   /* Stats bar */
   .stats-row {{
@@ -805,6 +876,7 @@ def build_html(stocks):
     </div>
   </header>
 
+  <div class="trend-row" id="trendRow"></div>
   <div class="stats-row" id="statsRow"></div>
 
   <div class="controls">
@@ -841,6 +913,7 @@ def build_html(stocks):
 const SECTORS = {sector_meta_json};
 // [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap(억원), price, changeRate, subInd, products, themes]
 const STOCKS = {stocks_json};
+let MARKET_TREND = {trend_json};
 
 const state = {{
   search: '',
@@ -900,6 +973,59 @@ function sortList(arr) {{
   else if (activeSort === 'name') copy.sort((a, b) => a[1].localeCompare(b[1], 'ko'));
   else if (activeSort === 'rate') copy.sort((a, b) => (parseFloat(b[6] || -999) - parseFloat(a[6] || -999)) || (b[4] - a[4]));
   return copy;
+}}
+
+function fmtNetBuy(eok) {{
+  if (eok === null || eok === undefined || isNaN(eok)) return '<span class="rate-flat">-</span>';
+  const n = Number(eok);
+  const absStr = Math.abs(n).toLocaleString() + '억';
+  if (n > 0) return `<span class="rate-up">+${{absStr}}</span>`;
+  if (n < 0) return `<span class="rate-down">-${{absStr}}</span>`;
+  return `<span class="rate-flat">0억</span>`;
+}}
+
+function renderMarketTrend() {{
+  const el = document.getElementById('trendRow');
+  const markets = [
+    {{ key: 'KOSPI', label: '코스피 수급현황', badge: 'KOSPI', cls: 'mkt-kospi' }},
+    {{ key: 'KOSDAQ', label: '코스닥 수급현황', badge: 'KOSDAQ', cls: 'mkt-kosdaq' }},
+  ];
+  el.innerHTML = markets.map(m => {{
+    const d = (MARKET_TREND && MARKET_TREND[m.key]) || {{}};
+    const priceHtml = d.price
+      ? `<span class="trend-idx">${{esc(d.price)}} ${{fmtRate(d.rate)}}</span>`
+      : '';
+    return `
+      <div class="trend-card">
+        <div class="trend-head">
+          <div class="trend-title">
+            <span class="mkt-badge ${{m.cls}}">${{m.badge}}</span>
+            <span>${{m.label}}</span>
+            ${{priceHtml}}
+          </div>
+          <span class="trend-unit">당일 순매수(억)</span>
+        </div>
+        <div class="trend-grid">
+          <div class="trend-cell">
+            <div class="trend-cell-label">개인</div>
+            <div class="trend-cell-val">${{fmtNetBuy(d.personal)}}</div>
+          </div>
+          <div class="trend-cell">
+            <div class="trend-cell-label">외국인</div>
+            <div class="trend-cell-val">${{fmtNetBuy(d.foreign)}}</div>
+          </div>
+          <div class="trend-cell">
+            <div class="trend-cell-label">기관</div>
+            <div class="trend-cell-val">${{fmtNetBuy(d.institutional)}}</div>
+          </div>
+          <div class="trend-cell">
+            <div class="trend-cell-label">기타법인</div>
+            <div class="trend-cell-val">${{fmtNetBuy(d.etc_corp)}}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }}).join('');
 }}
 
 function renderStats(baseList) {{
@@ -1071,6 +1197,7 @@ function renderContent(filtered) {{
 function render() {{
   const baseList = getFilteredStocks(true);
   const filtered = getFilteredStocks(false);
+  renderMarketTrend();
   renderStats(baseList);
   renderSectorGrid(baseList);
   renderContent(filtered);
@@ -1193,6 +1320,9 @@ async function refreshPrices(isManual = false) {{
         s[6] = p[2];
         updated++;
       }}
+    }}
+    if (data.market_trend) {{
+      MARKET_TREND = data.market_trend;
     }}
     if (data.updated_at) {{
       document.getElementById('updatedAt').textContent = data.updated_at;

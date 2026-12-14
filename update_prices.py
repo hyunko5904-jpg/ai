@@ -37,6 +37,55 @@ def fetch_market_prices(market):
     return stocks
 
 
+def parse_eok(val):
+    try:
+        return int(str(val).replace(",", "").replace("+", "").strip())
+    except Exception:
+        return 0
+
+
+def fetch_market_trend():
+    """Fetch KOSPI & KOSDAQ index level and investor net buy (개인/외국인/기관/기타법인, 억원)."""
+    result = {}
+    for market in ["KOSPI", "KOSDAQ"]:
+        info = {
+            "price": "",
+            "change": "",
+            "rate": "",
+            "bizdate": "",
+            "personal": 0,
+            "foreign": 0,
+            "institutional": 0,
+            "etc_corp": 0,
+        }
+        try:
+            rb = requests.get(f"https://m.stock.naver.com/api/index/{market}/basic", headers=HEADERS, timeout=10)
+            if rb.status_code == 200:
+                bd = rb.json()
+                info["price"] = str(bd.get("closePrice", ""))
+                info["change"] = str(bd.get("compareToPreviousClosePrice", ""))
+                info["rate"] = str(bd.get("fluctuationsRatio", ""))
+        except Exception:
+            pass
+        try:
+            rt = requests.get(f"https://m.stock.naver.com/api/index/{market}/trend", headers=HEADERS, timeout=10)
+            if rt.status_code == 200:
+                td = rt.json()
+                p = parse_eok(td.get("personalValue", 0))
+                f = parse_eok(td.get("foreignValue", 0))
+                inst = parse_eok(td.get("institutionalValue", 0))
+                etc = -(p + f + inst)
+                info["bizdate"] = str(td.get("bizdate", ""))
+                info["personal"] = p
+                info["foreign"] = f
+                info["institutional"] = inst
+                info["etc_corp"] = etc
+        except Exception:
+            pass
+        result[market] = info
+    return result
+
+
 def main():
     t0 = time.time()
     prices = {}
@@ -57,14 +106,17 @@ def main():
                 str(s.get("fluctuationsRatio", "")),
             ]
 
+    market_trend = fetch_market_trend()
+
     payload = {
         "updated_at": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
         "count": len(prices),
+        "market_trend": market_trend,
         "prices": prices,
     }
     with open(PRICES_PATH, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"Updated {PRICES_PATH} ({len(prices)} items) in {time.time()-t0:.1f}s at {payload['updated_at']}")
+    print(f"Updated {PRICES_PATH} ({len(prices)} items + KOSPI/KOSDAQ trend) in {time.time()-t0:.1f}s at {payload['updated_at']}")
 
 
 if __name__ == "__main__":

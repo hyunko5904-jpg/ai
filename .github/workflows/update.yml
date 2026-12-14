@@ -31,10 +31,10 @@ jobs:
       - name: Fetch KRX & Naver Finance data
         run: python fetch_data.py
 
-      - name: Build index.html & prices.json
+      - name: Build prices.json & index.html
         run: |
-          python build_html.py
           python update_prices.py
+          python build_html.py
 
       - name: Commit and push updated index.html and prices.json
         run: |
