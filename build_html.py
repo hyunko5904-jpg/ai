@@ -878,7 +878,7 @@ def build_html(stocks):
   <header>
     <div class="title-wrap">
       <h1>한국 코스피·코스닥 전 종목 주요 섹터 분류표</h1>
-      <p>KRX 상장법인 전체(코스피 + 코스닥) · <strong>2차전지</strong> 및 <strong>친환경·신재생</strong> 별도 섹터 분리 · 시세 기준: <strong id="updatedAt">{generated_at}</strong> (장중 15분 간격 자동 갱신)</p>
+      <p>KRX 상장법인 전체(코스피 + 코스닥) · <strong>2차전지</strong> 및 <strong>친환경·신재생</strong> 별도 섹터 분리 · 시세 기준: <strong id="updatedAt">{generated_at}</strong> (실시간 새로고침 지원)</p>
     </div>
     <div class="header-actions">
       <button class="btn active" id="btnRefresh">시세 새로고침</button>
@@ -927,6 +927,7 @@ const SECTORS = {sector_meta_json};
 const STOCKS = {stocks_json};
 let MARKET_TREND = {trend_json};
 let CURRENT_UPDATED_AT = "{generated_at}";
+const LIVE_API_BASE = "https://krx-live-proxy.hyunko6332.workers.dev";
 
 const state = {{
   search: '',
@@ -1333,18 +1334,53 @@ document.getElementById('btnCsv').addEventListener('click', () => {{
   URL.revokeObjectURL(url);
 }});
 
+async function fetchLiveFromWorker() {{
+  const base = LIVE_API_BASE.replace(/\/+$/, '');
+  const ts = Date.now();
+  const [trendRes, kpRes, kdRes] = await Promise.all([
+    fetch(`${{base}}/api/trend?t=${{ts}}`, {{ cache: 'no-store' }}),
+    fetch(`${{base}}/api/prices?market=KOSPI&t=${{ts}}`, {{ cache: 'no-store' }}),
+    fetch(`${{base}}/api/prices?market=KOSDAQ&t=${{ts}}`, {{ cache: 'no-store' }}),
+  ]);
+  if (!trendRes.ok || !kpRes.ok || !kdRes.ok) throw new Error('Worker HTTP error');
+  const [trendData, kpData, kdData] = await Promise.all([
+    trendRes.json(),
+    kpRes.json(),
+    kdRes.json(),
+  ]);
+  return {{
+    updated_at: trendData.updated_at || kpData.updated_at || kdData.updated_at,
+    market_trend: trendData.market_trend,
+    prices: Object.assign({{}}, kpData.prices || {{}}, kdData.prices || {{}}),
+  }};
+}}
+
 async function refreshPrices(isManual = false) {{
   const btn = document.getElementById('btnRefresh');
   if (isManual) {{
     btn.disabled = true;
-    btn.textContent = '갱신 중...';
+    btn.textContent = '실시간 갱신 중...';
   }}
   try {{
-    const res = await fetch('./prices.json?t=' + Date.now(), {{ cache: 'no-store' }});
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    // Never roll back to an older cached prices.json
-    if (data.updated_at && CURRENT_UPDATED_AT && data.updated_at < CURRENT_UPDATED_AT) {{
+    let data = null;
+    let usedLive = false;
+    if (LIVE_API_BASE) {{
+      try {{
+        data = await fetchLiveFromWorker();
+        usedLive = true;
+      }} catch (e) {{
+        // Fallback to static prices.json if live worker is temporarily unavailable
+        const res = await fetch('./prices.json?t=' + Date.now(), {{ cache: 'no-store' }});
+        if (!res.ok) throw e;
+        data = await res.json();
+      }}
+    }} else {{
+      const res = await fetch('./prices.json?t=' + Date.now(), {{ cache: 'no-store' }});
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      data = await res.json();
+    }}
+    // Never roll back to an older cached snapshot
+    if (!usedLive && data.updated_at && CURRENT_UPDATED_AT && data.updated_at < CURRENT_UPDATED_AT) {{
       if (isManual) {{
         btn.textContent = '이미 최신 시세입니다';
         setTimeout(() => {{
