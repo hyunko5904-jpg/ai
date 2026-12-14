@@ -1,0 +1,1193 @@
+import json
+from collections import defaultdict
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+RAW_PATH = BASE_DIR / "krx_raw_data.json"
+OUT_HTML = BASE_DIR / "index.html"
+KST = timezone(timedelta(hours=9))
+
+SECTOR_META = [
+    ("반도체", "반도체 설계·메모리·파운드리·시스템·AI반도체", "#3b82f6", False),
+    ("반도체 소부장", "반도체 장비·소재·부품·후공정·기판", "#60a5fa", False),
+    ("2차전지", "배터리 셀·양극재·음극재·전해질·분리막·장비·전고체·폐배터리", "#10b981", True),
+    ("친환경·신재생", "태양광·풍력·수소/연료전지·폐기물·수처리·탄소중립·탈플라스틱", "#22c55e", True),
+    ("IT·AI·소프트웨어", "AI·클라우드·데이터센터·소프트웨어·IT서비스·플랫폼·통신", "#8b5cf6", False),
+    ("보안", "정보보안·사이버보안·물리보안·양자암호", "#a855f7", False),
+    ("로봇·자동화", "휴머노이드·협동로봇·산업용로봇·스마트팩토리·부품", "#06b6d4", False),
+    ("바이오·헬스케어", "제약·신약·바이오시밀러·CDMO·의료기기·진단·디지털헬스", "#ec4899", False),
+    ("전자·디스플레이·부품", "디스플레이·OLED·PCB·카메라모듈·핸드셋·가전·통신장비", "#0ea5e9", False),
+    ("자동차·모빌리티", "완성차·자동차부품·자율주행·전기차부품·타이어", "#f59e0b", False),
+    ("방산·우주항공", "방위산업·무기체계·우주항공·위성·드론", "#ef4444", False),
+    ("조선·해운·운송", "조선·조선기자재·해운·항공·물류·택배", "#0284c7", False),
+    ("전력·원자력·에너지", "전력기기·변압기·전선·원자력·SMR·정유·유틸리티", "#eab308", False),
+    ("화학·철강·소재", "석유화학·정밀화학·철강·비철금속·제지·포장재", "#64748b", False),
+    ("건설·기계·산업재", "건설·건자재·시멘트·기계·중장비·상사·서비스", "#78716c", False),
+    ("금융·지주·리츠", "은행·증권·보험·카드·VC·지주사·리츠·부동산", "#6366f1", False),
+    ("화장품·패션·소비재", "화장품·K-뷰티·의류·유통·백화점·가구·교육", "#f43f5e", False),
+    ("음식료·농수산", "식품·K-푸드·음료·주류·담배·사료·농수산", "#fb923c", False),
+    ("엔터·게임·미디어·레저", "엔터테인먼트·게임·방송·콘텐츠·광고·여행·호텔·카지노", "#d946ef", False),
+    ("스팩(SPAC)", "기업인수목적회사(SPAC)", "#94a3b8", False),
+]
+
+EXPLICIT_SECTOR = {
+    # 반도체
+    "005930": "반도체",          # 삼성전자
+    "000660": "반도체",          # SK하이닉스
+    "000990": "반도체",          # DB하이텍
+    "042700": "반도체 소부장",   # 한미반도체
+    "403870": "반도체 소부장",   # HPSP
+    "058470": "반도체 소부장",   # 리노공업
+    "240810": "반도체 소부장",   # 원익IPS
+    "039030": "반도체 소부장",   # 이오테크닉스
+    "357780": "반도체 소부장",   # 솔브레인
+    "036930": "반도체 소부장",   # 주성엔지니어링
+    "095340": "반도체 소부장",   # ISC
+    "007660": "반도체 소부장",   # 이수페타시스
+    # 2차전지
+    "373220": "2차전지",         # LG에너지솔루션
+    "006400": "2차전지",         # 삼성SDI
+    "247540": "2차전지",         # 에코프로비엠
+    "086520": "2차전지",         # 에코프로
+    "003670": "2차전지",         # 포스코퓨처엠
+    "066970": "2차전지",         # 엘앤에프
+    "348370": "2차전지",         # 엔켐
+    "096770": "2차전지",         # SK이노베이션
+    "361610": "2차전지",         # SK아이이테크놀로지
+    "020150": "2차전지",         # 롯데에너지머티리얼즈
+    "005070": "2차전지",         # 코스모신소재
+    "005420": "2차전지",         # 코스모화학
+    "278280": "2차전지",         # 천보
+    "137400": "2차전지",         # 피엔티
+    "365340": "2차전지",         # 성일하이텍
+    "450080": "2차전지",         # 에코프로머티
+    "001570": "2차전지",         # 금양
+    # 친환경·신재생
+    "383310": "친환경·신재생",   # 에코프로에이치엔
+    "009830": "친환경·신재생",   # 한화솔루션
+    "112610": "친환경·신재생",   # 씨에스윈드
+    "336260": "친환경·신재생",   # 두산퓨얼셀
+    "010060": "친환경·신재생",   # OCI홀딩스
+    "456040": "친환경·신재생",   # OCI
+    "322000": "친환경·신재생",   # HD현대에너지솔루션
+    "475150": "친환경·신재생",   # SK이터닉스
+    "018000": "친환경·신재생",   # 유니슨
+    "060150": "친환경·신재생",   # 인선이엔티
+    "067900": "친환경·신재생",   # 와이엔텍
+    "288620": "친환경·신재생",   # 에스퓨얼셀
+    "083420": "친환경·신재생",   # 그린케미칼
+    "100130": "친환경·신재생",   # 동국S&C
+    "297090": "친환경·신재생",   # 씨에스베어링
+    # 전자·디스플레이·부품
+    "009150": "전자·디스플레이·부품", # 삼성전기
+    "011070": "전자·디스플레이·부품", # LG이노텍
+    "066570": "전자·디스플레이·부품", # LG전자
+    "034220": "전자·디스플레이·부품", # LG디스플레이
+    # 자동차
+    "005380": "자동차·모빌리티", # 현대차
+    "000270": "자동차·모빌리티", # 기아
+    "012330": "자동차·모빌리티", # 현대모비스
+    "011210": "자동차·모빌리티", # 현대위아
+    # 방산·우주
+    "012450": "방산·우주항공",   # 한화에어로스페이스
+    "064350": "방산·우주항공",   # 현대로템
+    "079550": "방산·우주항공",   # LIG넥스원
+    "047810": "방산·우주항공",   # 한국항공우주
+    "272210": "방산·우주항공",   # 한화시스템
+    "103140": "방산·우주항공",   # 풍산
+    # 조선·해운·운송
+    "329180": "조선·해운·운송",  # HD현대중공업
+    "009540": "조선·해운·운송",  # HD한국조선해양
+    "010620": "조선·해운·운송",  # HD현대미포
+    "042660": "조선·해운·운송",  # 한화오션
+    "010140": "조선·해운·운송",  # 삼성중공업
+    "443060": "조선·해운·운송",  # HD현대마린솔루션
+    "011200": "조선·해운·운송",  # HMM
+    "086280": "조선·해운·운송",  # 현대글로비스
+    "003490": "조선·해운·운송",  # 대한항공
+    # 전력·원전
+    "267260": "전력·원자력·에너지", # HD현대일렉트릭
+    "298040": "전력·원자력·에너지", # 효성중공업
+    "010120": "전력·원자력·에너지", # LS ELECTRIC
+    "034020": "전력·원자력·에너지", # 두산에너빌리티
+    "015760": "전력·원자력·에너지", # 한국전력
+    "052690": "전력·원자력·에너지", # 한전기술
+    "051600": "전력·원자력·에너지", # 한전KPS
+    "001440": "전력·원자력·에너지", # 대한전선
+    "229640": "전력·원자력·에너지", # LS에코에너지
+    # 로봇
+    "277810": "로봇·자동화",     # 레인보우로보틱스
+    "454910": "로봇·자동화",     # 두산로보틱스
+    "108490": "로봇·자동화",     # 로보티즈
+    "090710": "로봇·자동화",     # 휴림로봇
+    "056080": "로봇·자동화",     # 유진로봇
+    "348340": "로봇·자동화",     # 뉴로메카
+    # IT·AI·SW
+    "035420": "IT·AI·소프트웨어", # NAVER
+    "035720": "IT·AI·소프트웨어", # 카카오
+    "018260": "IT·AI·소프트웨어", # 삼성에스디에스
+    "307950": "IT·AI·소프트웨어", # 현대오토에버
+    "064400": "IT·AI·소프트웨어", # LG씨엔에스
+    "079940": "IT·AI·소프트웨어", # 가비아
+    "017670": "IT·AI·소프트웨어", # SK텔레콤
+    "030200": "IT·AI·소프트웨어", # KT
+    "032640": "IT·AI·소프트웨어", # LG유플러스
+    # 건설·기계·산업재
+    "028050": "건설·기계·산업재", # 삼성E&A
+    "000720": "건설·기계·산업재", # 현대건설
+    "047040": "건설·기계·산업재", # 대우건설
+    "002380": "건설·기계·산업재", # KCC
+    "047050": "건설·기계·산업재", # 포스코인터내셔널
+    # 소비재
+    "021240": "화장품·패션·소비재", # 코웨이
+    # 바이오
+    "140410": "바이오·헬스케어",  # 메지온
+    # 화학·철강
+    "051910": "화학·철강·소재",  # LG화학
+    "005490": "화학·철강·소재",  # POSCO홀딩스
+    "010130": "화학·철강·소재",  # 고려아연
+    "004020": "화학·철강·소재",  # 현대제철
+    # 금융·지주
+    "402340": "금융·지주·리츠",  # SK스퀘어
+    "000810": "금융·지주·리츠",  # 삼성화재
+    "032830": "금융·지주·리츠",  # 삼성생명
+    "028260": "금융·지주·리츠",  # 삼성물산
+    "003550": "금융·지주·리츠",  # LG
+    "034730": "금융·지주·리츠",  # SK
+    "000880": "금융·지주·리츠",  # 한화
+    "267250": "금융·지주·리츠",  # HD현대
+    "006260": "금융·지주·리츠",  # LS
+    "000150": "금융·지주·리츠",  # 두산
+}
+
+NAVER_IND_MAP = {
+    "제약": "바이오·헬스케어",
+    "생물공학": "바이오·헬스케어",
+    "생명과학도구및서비스": "바이오·헬스케어",
+    "건강관리장비와용품": "바이오·헬스케어",
+    "건강관리기술": "바이오·헬스케어",
+    "건강관리업체및서비스": "바이오·헬스케어",
+    "반도체와반도체장비": "반도체 소부장",
+    "소프트웨어": "IT·AI·소프트웨어",
+    "IT서비스": "IT·AI·소프트웨어",
+    "양방향미디어와서비스": "IT·AI·소프트웨어",
+    "인터넷과카탈로그소매": "IT·AI·소프트웨어",
+    "무선통신서비스": "IT·AI·소프트웨어",
+    "다각화된통신서비스": "IT·AI·소프트웨어",
+    "컴퓨터와주변기기": "IT·AI·소프트웨어",
+    "디스플레이장비및부품": "전자·디스플레이·부품",
+    "디스플레이패널": "전자·디스플레이·부품",
+    "전자장비와기기": "전자·디스플레이·부품",
+    "전자제품": "전자·디스플레이·부품",
+    "핸드셋": "전자·디스플레이·부품",
+    "통신장비": "전자·디스플레이·부품",
+    "가정용기기와용품": "전자·디스플레이·부품",
+    "사무용전자제품": "전자·디스플레이·부품",
+    "전기제품": "전자·디스플레이·부품",
+    "자동차": "자동차·모빌리티",
+    "자동차부품": "자동차·모빌리티",
+    "우주항공과국방": "방산·우주항공",
+    "조선": "조선·해운·운송",
+    "해운사": "조선·해운·운송",
+    "항공사": "조선·해운·운송",
+    "항공화물운송과물류": "조선·해운·운송",
+    "도로와철도운송": "조선·해운·운송",
+    "운송인프라": "조선·해운·운송",
+    "전기장비": "전력·원자력·에너지",
+    "전기유틸리티": "전력·원자력·에너지",
+    "가스유틸리티": "전력·원자력·에너지",
+    "복합유틸리티": "전력·원자력·에너지",
+    "석유와가스": "전력·원자력·에너지",
+    "에너지장비및서비스": "친환경·신재생",
+    "화학": "화학·철강·소재",
+    "철강": "화학·철강·소재",
+    "비철금속": "화학·철강·소재",
+    "종이와목재": "화학·철강·소재",
+    "포장재": "화학·철강·소재",
+    "건설": "건설·기계·산업재",
+    "건축자재": "건설·기계·산업재",
+    "건축제품": "건설·기계·산업재",
+    "기계": "건설·기계·산업재",
+    "무역회사와판매업체": "건설·기계·산업재",
+    "상업서비스와공급품": "건설·기계·산업재",
+    "은행": "금융·지주·리츠",
+    "증권": "금융·지주·리츠",
+    "손해보험": "금융·지주·리츠",
+    "생명보험": "금융·지주·리츠",
+    "카드": "금융·지주·리츠",
+    "창업투자": "금융·지주·리츠",
+    "기타금융": "금융·지주·리츠",
+    "복합기업": "금융·지주·리츠",
+    "부동산": "금융·지주·리츠",
+    "화장품": "화장품·패션·소비재",
+    "섬유,의류,신발,호화품": "화장품·패션·소비재",
+    "백화점과일반상점": "화장품·패션·소비재",
+    "판매업체": "화장품·패션·소비재",
+    "전문소매": "화장품·패션·소비재",
+    "가정용품": "화장품·패션·소비재",
+    "가구": "화장품·패션·소비재",
+    "교육서비스": "화장품·패션·소비재",
+    "문구류": "화장품·패션·소비재",
+    "다각화된소비자서비스": "화장품·패션·소비재",
+    "식품": "음식료·농수산",
+    "음료": "음식료·농수산",
+    "담배": "음식료·농수산",
+    "식품과기본식료품소매": "음식료·농수산",
+    "게임엔터테인먼트": "엔터·게임·미디어·레저",
+    "방송과엔터테인먼트": "엔터·게임·미디어·레저",
+    "광고": "엔터·게임·미디어·레저",
+    "출판": "엔터·게임·미디어·레저",
+    "호텔,레스토랑,레저": "엔터·게임·미디어·레저",
+    "레저용장비와제품": "엔터·게임·미디어·레저",
+}
+
+BATTERY_THEMES = {
+    "2차전지", "2차전지(생산)", "2차전지(소재/부품)", "2차전지(장비)",
+    "2차전지(전고체)", "2차전지(LFP)", "2차전지(나트륨이온)", "폐배터리", "리튬"
+}
+ROBOT_THEMES = {"로봇(산업용/협동)", "휴머노이드/피지컬AI"}
+SECURITY_THEMES = {"정보보안", "물리보안"}
+SEMI_CORE_THEMES = {"반도체 대표주", "시스템반도체", "전력반도체", "뉴로모픽 반도체", "AI반도체"}
+SEMI_EQ_THEMES = {"반도체 장비", "반도체 재료/부품", "반도체 기판"}
+
+
+def classify(s):
+    code = s["code"]
+    name = s["name"]
+    n_ind = s.get("naver_industry", "")
+    k_ind = s.get("kind_industry", "")
+    prod = s.get("products", "")
+    themes = set(s.get("themes", []))
+    text = f"{name} {k_ind} {prod}"
+
+    # 0. SPACs (strictly by name so SPAC-merged operating companies aren't misclassified)
+    if "스팩" in name or "기업인수목적" in name:
+        return "스팩(SPAC)"
+
+    # 1. Explicit flagship overrides
+    if code in EXPLICIT_SECTOR:
+        return EXPLICIT_SECTOR[code]
+
+    # 2. Dedicated 2차전지 sector
+    exclude_for_battery = {
+        "제약", "생물공학", "은행", "증권", "손해보험", "생명보험", "식품", "음료",
+        "게임엔터테인먼트", "방송과엔터테인먼트", "화장품", "건설", "항공사", "해운사", "조선", "무역회사와판매업체"
+    }
+    if n_ind not in exclude_for_battery:
+        if (
+            {"2차전지(생산)", "2차전지(소재/부품)", "2차전지(장비)", "폐배터리", "2차전지(전고체)", "2차전지(LFP)", "2차전지(나트륨이온)"} & themes
+            or ("2차전지" in themes and n_ind in {"전기제품", "화학", "기계", "전자장비와기기", "디스플레이장비및부품", "비철금속", "자동차부품", "반도체와반도체장비", ""})
+            or any(k in prod for k in ["2차전지", "이차전지", "양극재", "음극재", "전해액", "전해질", "분리막", "리튬이온전지", "리튬배터리", "폐배터리", "전지박", "동박"])
+        ):
+            if n_ind == "반도체와반도체장비" and not any(k in prod for k in ["2차전지", "이차전지", "배터리", "양극", "음극", "전해", "분리막"]):
+                pass
+            else:
+                return "2차전지"
+
+    # 3. Dedicated 친환경·신재생 sector
+    exclude_for_eco = {
+        "제약", "생물공학", "은행", "증권", "손해보험", "생명보험", "게임엔터테인먼트",
+        "방송과엔터테인먼트", "화장품", "반도체와반도체장비", "건설", "건축자재", "가정용기기와용품"
+    }
+    if n_ind not in exclude_for_eco:
+        if (
+            n_ind == "에너지장비및서비스"
+            or (themes & {"태양광에너지", "풍력에너지", "폐기물처리", "탈플라스틱/친환경", "연료전지(SOFC)", "탄소배출권/CCUS"})
+            or ("수소에너지" in themes and n_ind in {"기계", "전기장비", "전기제품", "화학", "에너지장비및서비스", "상업서비스와공급품", ""})
+            or ("수자원" in themes and n_ind in {"상업서비스와공급품", "기계", "화학", ""})
+            or any(k in text for k in ["폐기물", "태양광", "풍력발전", "풍력타워", "연료전지", "수처리", "환경오염방지", "친환경", "탄소배출", "바이오디젤", "신재생에너지", "자원순환"])
+        ):
+            if n_ind in {"자동차", "자동차부품", "조선", "철강"} and not any(k in prod for k in ["태양광", "풍력", "폐기물", "수처리", "연료전지", "친환경", "바이오디젤"]):
+                pass
+            else:
+                return "친환경·신재생"
+
+    # 4. 보안
+    if (
+        (themes & SECURITY_THEMES and n_ind in {"소프트웨어", "IT서비스", "전자장비와기기", "통신장비", "상업서비스와공급품", "컴퓨터와주변기기", "반도체와반도체장비", ""})
+        or any(k in text for k in ["정보보안", "사이버보안", "보안솔루션", "네트워크보안", "보안시스템", "물리보안", "출입통제", "CCTV", "암호화", "방화벽", "백신소프트웨어"])
+    ):
+        if n_ind not in {"제약", "생물공학", "식품", "건설"}:
+            return "보안"
+
+    # 5. 로봇·자동화
+    if (
+        (themes & ROBOT_THEMES and n_ind in {"기계", "전자장비와기기", "전기장비", "소프트웨어", "자동차부품", "전기제품", ""})
+        or any(k in prod for k in ["산업용 로봇", "협동로봇", "서비스로봇", "로봇", "스마트팩토리", "공장자동화", "물류자동화", "감속기"])
+    ):
+        if n_ind not in {"제약", "생물공학", "반도체와반도체장비", "디스플레이장비및부품", "우주항공과국방", "조선", "IT서비스"}:
+            return "로봇·자동화"
+
+    # 6. 반도체 vs 반도체 소부장
+    if n_ind == "반도체와반도체장비":
+        if (
+            (themes & SEMI_CORE_THEMES and not (themes & SEMI_EQ_THEMES))
+            or any(k in prod for k in ["팹리스", "시스템반도체", "비메모리", "메모리반도체", "반도체 설계", "반도체 칩", "구동칩", "DDI", "PMIC", "MCU", "SoC", "이미지센서", "전력반도체", "AI반도체"])
+        ):
+            return "반도체"
+        return "반도체 소부장"
+
+    if (themes & SEMI_EQ_THEMES) and n_ind in {"화학", "전자장비와기기", "기계", "디스플레이장비및부품", "전기제품"}:
+        if any(k in prod for k in ["반도체", "웨이퍼", "포토레지스트", "식각", "증착", "패키징", "리드프레임", "테스트소켓", "프로브카드"]):
+            return "반도체 소부장"
+
+    # 7. 방산·우주항공
+    if n_ind == "우주항공과국방" or any(k in prod for k in ["방산", "방위산업", "무기체계", "유도무기", "군수", "인공위성", "우주발사체", "전술통신", "항공기 부품"]):
+        return "방산·우주항공"
+
+    # 8. 조선·해운·운송
+    if "조선기자재" in themes and n_ind in {"기계", "철강", "전기장비", "화학", "건축자재"} and any(k in prod for k in ["선박", "조선", "해양플랜트", "엔진", "보냉재", "피팅", "밸브"]):
+        return "조선·해운·운송"
+
+    # 9. 전력·원자력·에너지
+    if (themes & {"전력설비", "전선", "원자력발전"}) and n_ind in {"전기장비", "전기제품", "기계", "전자장비와기기"}:
+        if any(k in prod for k in ["변압기", "차단기", "개폐기", "배전반", "전선", "케이블", "원자력", "원전", "발전설비", "전력기기", "송전"]):
+            return "전력·원자력·에너지"
+
+    # 10. Naver WICS industry mapping
+    if n_ind in NAVER_IND_MAP:
+        return NAVER_IND_MAP[n_ind]
+
+    # 11. Fallback using KIND industry & products
+    if any(k in text for k in ["리츠", "부동산투자회사", "부동산 임대", "부동산 개발", "신탁", "지주", "홀딩스", "금융", "은행", "증권", "보험", "투자", "캐피탈"]):
+        return "금융·지주·리츠"
+    if any(k in text for k in ["의약품", "바이오", "제약", "의료기기", "진단", "백신", "치료제", "신약", "헬스케어", "병원"]):
+        return "바이오·헬스케어"
+    if any(k in text for k in ["반도체", "웨이퍼"]):
+        return "반도체 소부장"
+    if any(k in text for k in ["소프트웨어", "플랫폼", "클라우드", "인공지능", "AI", "정보통신", "IT", "데이터", "인터넷", "모바일"]):
+        return "IT·AI·소프트웨어"
+    if any(k in text for k in ["게임", "엔터", "방송", "영화", "드라마", "웹툰", "광고", "출판", "호텔", "여행", "카지노", "레저"]):
+        return "엔터·게임·미디어·레저"
+    if any(k in text for k in ["화장품", "의류", "섬유", "패션", "유통", "백화점", "소매", "가구", "교육"]):
+        return "화장품·패션·소비재"
+    if any(k in text for k in ["식품", "음료", "주류", "사료", "농업", "수산", "축산", "제과", "라면"]):
+        return "음식료·농수산"
+    if any(k in text for k in ["자동차", "차량", "타이어", "모빌리티"]):
+        return "자동차·모빌리티"
+    if any(k in text for k in ["조선", "선박", "해운", "항공", "물류", "운송"]):
+        return "조선·해운·운송"
+    if any(k in text for k in ["화학", "철강", "금속", "제지", "포장", "플라스틱", "고무"]):
+        return "화학·철강·소재"
+    if any(k in text for k in ["건설", "토목", "시멘트", "건축", "기계", "설비", "도매", "무역"]):
+        return "건설·기계·산업재"
+    if any(k in text for k in ["전자", "디스플레이", "OLED", "LCD", "PCB", "통신장비", "전기"]):
+        return "전자·디스플레이·부품"
+    if any(k in text for k in ["전력", "가스", "석유", "에너지", "발전"]):
+        return "전력·원자력·에너지"
+
+    return "건설·기계·산업재"
+
+
+def build_html(stocks):
+    # Compact payload to keep HTML fast & lightweight
+    # Fields: [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap, price, changeRate, subInd, products, themes]
+    sector_names = [m[0] for m in SECTOR_META]
+    sec_to_idx = {name: i for i, name in enumerate(sector_names)}
+
+    compact_stocks = []
+    for s in sorted(stocks, key=lambda x: (-x["market_cap"], x["name"])):
+        compact_stocks.append([
+            s["code"],
+            s["name"],
+            0 if s["market"] == "KOSPI" else 1,
+            sec_to_idx[s["sector"]],
+            s["market_cap"],
+            s["price"],
+            s["change_rate"],
+            s.get("naver_industry") or s.get("kind_industry") or "",
+            (s.get("products") or "")[:90],
+            s.get("themes", [])[:5],
+        ])
+
+    sector_meta_json = json.dumps(
+        [{"name": m[0], "desc": m[1], "color": m[2], "special": m[3]} for m in SECTOR_META],
+        ensure_ascii=False,
+    )
+    stocks_json = json.dumps(compact_stocks, ensure_ascii=False, separators=(",", ":"))
+    generated_at = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
+
+    html_doc = f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>한국 코스피·코스닥 전 종목 주요 섹터 분류표</title>
+<style>
+  :root {{
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --border: #273449;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --kospi: #3b82f6;
+    --kosdaq: #10b981;
+    --up: #ef4444;
+    --down: #3b82f6;
+    --special-bg: rgba(16, 185, 129, 0.14);
+    --special-border: rgba(16, 185, 129, 0.55);
+  }}
+  body.light {{
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #e2e8f0;
+    --text: #0f172a;
+    --muted: #64748b;
+    --accent: #0284c7;
+    --special-bg: rgba(16, 185, 129, 0.08);
+    --special-border: rgba(16, 185, 129, 0.45);
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }}
+  .container {{
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 24px 20px 64px;
+  }}
+  header {{
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .title-wrap h1 {{
+    margin: 0 0 6px;
+    font-size: 1.65rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }}
+  .title-wrap p {{
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+  }}
+  .header-actions {{
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }}
+  .btn {{
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s;
+  }}
+  .btn:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .btn.active {{ background: var(--accent); color: #fff; border-color: var(--accent); }}
+
+  /* Stats bar */
+  .stats-row {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }}
+  .stat-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }}
+  .stat-card.special {{
+    background: var(--special-bg);
+    border-color: var(--special-border);
+  }}
+  .stat-label {{ font-size: 0.78rem; color: var(--muted); font-weight: 600; }}
+  .stat-val {{ font-size: 1.35rem; font-weight: 800; margin-top: 2px; }}
+  .stat-sub {{ font-size: 0.76rem; color: var(--muted); margin-top: 2px; }}
+
+  /* Controls */
+  .controls {{
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--bg);
+    padding: 12px 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 18px;
+  }}
+  .search-box {{
+    flex: 1 1 280px;
+    position: relative;
+  }}
+  .search-box input {{
+    width: 100%;
+    padding: 10px 36px 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.92rem;
+    outline: none;
+  }}
+  .search-box input:focus {{ border-color: var(--accent); }}
+  .clear-btn {{
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 1rem;
+    display: none;
+  }}
+  .pill-group {{
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 2px;
+  }}
+  .pill {{
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 0.83rem;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  .pill.active {{ background: var(--surface-2); color: var(--text); }}
+  select.ctrl-select {{
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }}
+  label.chk-wrap {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.84rem;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+    padding: 0 6px;
+  }}
+
+  /* Sector Grid */
+  .sector-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }}
+  .sec-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
+    position: relative;
+    overflow: hidden;
+  }}
+  .sec-card:hover {{ transform: translateY(-2px); border-color: var(--accent); }}
+  .sec-card.active {{
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+  }}
+  .sec-card.special {{
+    border-color: var(--special-border);
+    background: linear-gradient(135deg, var(--surface) 60%, var(--special-bg) 100%);
+  }}
+  .sec-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }}
+  .sec-name {{
+    font-weight: 700;
+    font-size: 0.94rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }}
+  .sec-dot {{
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }}
+  .special-tag {{
+    font-size: 0.68rem;
+    padding: 1px 6px;
+    border-radius: 99px;
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    font-weight: 700;
+    border: 1px solid rgba(16, 185, 129, 0.4);
+  }}
+  body.light .special-tag {{ color: #059669; }}
+  .sec-count {{ font-size: 0.9rem; font-weight: 800; color: var(--text); }}
+  .sec-meta {{ font-size: 0.75rem; color: var(--muted); display: flex; justify-content: space-between; }}
+  .sec-bar-bg {{
+    height: 4px;
+    background: var(--surface-2);
+    border-radius: 99px;
+    margin-top: 8px;
+    overflow: hidden;
+  }}
+  .sec-bar {{ height: 100%; border-radius: 99px; }}
+
+  /* Sector Sections */
+  .section-block {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    margin-bottom: 18px;
+    overflow: hidden;
+  }}
+  .section-block.special {{ border-color: var(--special-border); }}
+  .section-head {{
+    padding: 14px 18px;
+    background: var(--surface-2);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+  }}
+  .section-head-left {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }}
+  .section-title {{ font-size: 1.08rem; font-weight: 800; }}
+  .section-desc {{ font-size: 0.82rem; color: var(--muted); }}
+  .section-badge {{
+    font-size: 0.78rem;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    font-weight: 700;
+  }}
+
+  /* Stock Table */
+  .table-wrap {{ overflow-x: auto; }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.86rem;
+  }}
+  th {{
+    text-align: left;
+    padding: 10px 14px;
+    font-size: 0.77rem;
+    color: var(--muted);
+    font-weight: 700;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }}
+  td {{
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }}
+  tr:last-child td {{ border-bottom: none; }}
+  tr:hover td {{ background: rgba(148, 163, 184, 0.06); }}
+  .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
+  .stock-link {{
+    color: var(--text);
+    text-decoration: none;
+    font-weight: 700;
+  }}
+  .stock-link:hover {{ color: var(--accent); text-decoration: underline; }}
+  .code-txt {{ font-size: 0.76rem; color: var(--muted); font-family: monospace; margin-left: 5px; }}
+  .mkt-badge {{
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    color: #fff;
+  }}
+  .mkt-kospi {{ background: var(--kospi); }}
+  .mkt-kosdaq {{ background: var(--kosdaq); }}
+  .rate-up {{ color: var(--up); font-weight: 700; }}
+  .rate-down {{ color: var(--down); font-weight: 700; }}
+  .rate-flat {{ color: var(--muted); }}
+  .sub-ind {{ font-size: 0.8rem; color: var(--muted); white-space: nowrap; }}
+  .prod-txt {{
+    font-size: 0.8rem;
+    color: var(--muted);
+    max-width: 340px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }}
+  .theme-wrap {{ display: flex; flex-wrap: wrap; gap: 4px; max-width: 260px; }}
+  .theme-chip {{
+    font-size: 0.7rem;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+  }}
+  .theme-chip:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .more-bar {{
+    padding: 10px 18px;
+    text-align: center;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }}
+  .empty-state {{
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+  }}
+  footer {{
+    margin-top: 32px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 0.8rem;
+  }}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="title-wrap">
+      <h1>한국 코스피·코스닥 전 종목 주요 섹터 분류표</h1>
+      <p>KRX 상장법인 전체(코스피 + 코스닥) · 네이버 업종/테마 + KIND 주요제품 기반 분류 · <strong>2차전지</strong> 및 <strong>친환경·신재생</strong> 별도 섹터 분리 · 생성: {generated_at}</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="btnTheme">라이트 모드</button>
+      <button class="btn" id="btnCsv">CSV 내보내기</button>
+    </div>
+  </header>
+
+  <div class="stats-row" id="statsRow"></div>
+
+  <div class="controls">
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="종목명, 종목코드, 주요제품, 업종, 테마 검색 (예: 삼성전자, HBM, 2차전지, 태양광)..." />
+      <button class="clear-btn" id="clearSearch">✕</button>
+    </div>
+    <div class="pill-group" id="marketFilter">
+      <button class="pill active" data-mkt="all">전체</button>
+      <button class="pill" data-mkt="0">코스피</button>
+      <button class="pill" data-mkt="1">코스닥</button>
+    </div>
+    <select class="ctrl-select" id="sortSelect">
+      <option value="cap">시가총액순</option>
+      <option value="name">종목명순</option>
+      <option value="rate">등락률순</option>
+    </select>
+    <label class="chk-wrap">
+      <input type="checkbox" id="hideSpac" />
+      스팩(SPAC) 제외
+    </label>
+    <button class="btn" id="btnResetSector" style="display:none;">전체 섹터 보기</button>
+  </div>
+
+  <div class="sector-grid" id="sectorGrid"></div>
+  <div id="contentArea"></div>
+
+  <footer>
+    데이터 출처: 한국거래소 KIND 상장법인목록 · 네이버 증권 업종/테마/시세 API · 종목명 클릭 시 네이버 증권 상세 페이지로 이동합니다.
+  </footer>
+</div>
+
+<script>
+const SECTORS = {sector_meta_json};
+// [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap(억원), price, changeRate, subInd, products, themes]
+const STOCKS = {stocks_json};
+
+const state = {{
+  search: '',
+  market: 'all',
+  sort: 'cap',
+  hideSpac: false,
+  selectedSector: null, // null = all
+  expandedSectors: new Set()
+}};
+
+const SPAC_IDX = SECTORS.findIndex(s => s.name === '스팩(SPAC)');
+const BATTERY_IDX = SECTORS.findIndex(s => s.name === '2차전지');
+const ECO_IDX = SECTORS.findIndex(s => s.name === '친환경·신재생');
+
+function fmtCap(eok) {{
+  if (!eok || eok <= 0) return '-';
+  if (eok >= 10000) {{
+    const jo = Math.floor(eok / 10000);
+    const rem = eok % 10000;
+    return rem > 0 ? `${{jo.toLocaleString()}}조 ${{rem.toLocaleString()}}억` : `${{jo.toLocaleString()}}조`;
+  }}
+  return `${{eok.toLocaleString()}}억`;
+}}
+
+function fmtRate(r) {{
+  if (r === '' || r === null || r === undefined) return '<span class="rate-flat">-</span>';
+  const v = parseFloat(r);
+  if (isNaN(v)) return '<span class="rate-flat">-</span>';
+  if (v > 0) return `<span class="rate-up">+${{v.toFixed(2)}}%</span>`;
+  if (v < 0) return `<span class="rate-down">${{v.toFixed(2)}}%</span>`;
+  return `<span class="rate-flat">0.00%</span>`;
+}}
+
+function esc(str) {{
+  return String(str || '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m]));
+}}
+
+function getFilteredStocks(ignoreSector = false) {{
+  const q = state.search.trim().toLowerCase();
+  return STOCKS.filter(s => {{
+    if (state.hideSpac && s[3] === SPAC_IDX) return false;
+    if (state.market !== 'all' && String(s[2]) !== state.market) return false;
+    if (!ignoreSector && state.selectedSector !== null && s[3] !== state.selectedSector) return false;
+    if (q) {{
+      const hay = (s[0] + ' ' + s[1] + ' ' + s[7] + ' ' + s[8] + ' ' + s[9].join(' ') + ' ' + SECTORS[s[3]].name).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }}
+    return true;
+  }});
+}}
+
+function sortList(arr) {{
+  const copy = arr.slice();
+  if (state.sort === 'cap') copy.sort((a, b) => (b[4] - a[4]) || a[1].localeCompare(b[1], 'ko'));
+  else if (state.sort === 'name') copy.sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+  else if (state.sort === 'rate') copy.sort((a, b) => (parseFloat(b[6] || -999) - parseFloat(a[6] || -999)));
+  return copy;
+}}
+
+function renderStats(baseList) {{
+  const total = baseList.length;
+  const kospi = baseList.filter(s => s[2] === 0).length;
+  const kosdaq = baseList.filter(s => s[2] === 1).length;
+  const batCount = baseList.filter(s => s[3] === BATTERY_IDX).length;
+  const ecoCount = baseList.filter(s => s[3] === ECO_IDX).length;
+
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card">
+      <div class="stat-label">조회 종목 수</div>
+      <div class="stat-val">${{total.toLocaleString()}}개</div>
+      <div class="stat-sub">코스피 ${{kospi.toLocaleString()}} · 코스닥 ${{kosdaq.toLocaleString()}}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">분류 섹터 수</div>
+      <div class="stat-val">${{state.hideSpac ? SECTORS.length - 1 : SECTORS.length}}개</div>
+      <div class="stat-sub">전 종목 100% 매핑 완료</div>
+    </div>
+    <div class="stat-card special" style="cursor:pointer" onclick="selectSector(${{BATTERY_IDX}})">
+      <div class="stat-label">별도 섹터 · 2차전지</div>
+      <div class="stat-val">${{batCount.toLocaleString()}}개</div>
+      <div class="stat-sub">셀·소재·장비·전고체·폐배터리</div>
+    </div>
+    <div class="stat-card special" style="cursor:pointer" onclick="selectSector(${{ECO_IDX}})">
+      <div class="stat-label">별도 섹터 · 친환경·신재생</div>
+      <div class="stat-val">${{ecoCount.toLocaleString()}}개</div>
+      <div class="stat-sub">태양광·풍력·수소·폐기물·수처리</div>
+    </div>
+  `;
+}}
+
+function renderSectorGrid(baseList) {{
+  const counts = new Array(SECTORS.length).fill(0);
+  const kospiCounts = new Array(SECTORS.length).fill(0);
+  const caps = new Array(SECTORS.length).fill(0);
+  for (const s of baseList) {{
+    counts[s[3]]++;
+    if (s[2] === 0) kospiCounts[s[3]]++;
+    caps[s[3]] += s[4];
+  }}
+  const maxCount = Math.max(1, ...counts);
+
+  let html = '';
+  SECTORS.forEach((sec, idx) => {{
+    if (state.hideSpac && idx === SPAC_IDX) return;
+    const c = counts[idx];
+    const kp = kospiCounts[idx];
+    const kd = c - kp;
+    const active = state.selectedSector === idx ? 'active' : '';
+    const special = sec.special ? 'special' : '';
+    const pct = Math.round((c / maxCount) * 100);
+    html += `
+      <div class="sec-card ${{active}} ${{special}}" onclick="selectSector(${{idx}})">
+        <div class="sec-top">
+          <div class="sec-name">
+            <span class="sec-dot" style="background:${{sec.color}}"></span>
+            <span>${{esc(sec.name)}}</span>
+            ${{sec.special ? '<span class="special-tag">별도</span>' : ''}}
+          </div>
+          <div class="sec-count">${{c}}</div>
+        </div>
+        <div class="sec-meta">
+          <span>코스피 ${{kp}} · 코스닥 ${{kd}}</span>
+          <span>${{fmtCap(caps[idx])}}</span>
+        </div>
+        <div class="sec-bar-bg">
+          <div class="sec-bar" style="width:${{pct}}%;background:${{sec.color}}"></div>
+        </div>
+      </div>
+    `;
+  }});
+  document.getElementById('sectorGrid').innerHTML = html;
+}}
+
+function renderRow(s) {{
+  const mktBadge = s[2] === 0
+    ? '<span class="mkt-badge mkt-kospi">KOSPI</span>'
+    : '<span class="mkt-badge mkt-kosdaq">KOSDAQ</span>';
+  const themesHtml = (s[9] || []).slice(0, 3).map(t =>
+    `<span class="theme-chip" onclick="quickSearch('${{esc(t)}}')">${{esc(t)}}</span>`
+  ).join('');
+  return `
+    <tr>
+      <td>
+        <a class="stock-link" href="https://finance.naver.com/item/main.naver?code=${{s[0]}}" target="_blank" rel="noopener">${{esc(s[1])}}</a>
+        <span class="code-txt">${{s[0]}}</span>
+      </td>
+      <td>${{mktBadge}}</td>
+      <td class="num">${{fmtCap(s[4])}}</td>
+      <td class="num">${{s[5] ? esc(s[5]) + '원' : '-'}}</td>
+      <td class="num">${{fmtRate(s[6])}}</td>
+      <td class="sub-ind">${{esc(s[7])}}</td>
+      <td><div class="theme-wrap">${{themesHtml}}</div></td>
+      <td class="prod-txt" title="${{esc(s[8])}}">${{esc(s[8])}}</td>
+    </tr>
+  `;
+}}
+
+function renderContent(filtered) {{
+  const area = document.getElementById('contentArea');
+  if (filtered.length === 0) {{
+    area.innerHTML = '<div class="empty-state">조건에 해당하는 종목이 없습니다.</div>';
+    return;
+  }}
+
+  const bySector = new Map();
+  for (const s of filtered) {{
+    if (!bySector.has(s[3])) bySector.set(s[3], []);
+    bySector.get(s[3]).push(s);
+  }}
+
+  let html = '';
+  SECTORS.forEach((sec, idx) => {{
+    const items = bySector.get(idx);
+    if (!items || items.length === 0) return;
+    const sorted = sortList(items);
+    const kp = sorted.filter(x => x[2] === 0).length;
+    const kd = sorted.length - kp;
+    const showAll = state.selectedSector === idx || state.search.trim().length > 0 || state.expandedSectors.has(idx);
+    const limit = showAll ? sorted.length : Math.min(20, sorted.length);
+    const rowsHtml = sorted.slice(0, limit).map(renderRow).join('');
+    const remaining = sorted.length - limit;
+
+    html += `
+      <section class="section-block ${{sec.special ? 'special' : ''}}">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="sec-dot" style="background:${{sec.color}};width:11px;height:11px"></span>
+            <span class="section-title">${{esc(sec.name)}}</span>
+            ${{sec.special ? '<span class="special-tag">별도 섹터</span>' : ''}}
+            <span class="section-desc">${{esc(sec.desc)}}</span>
+          </div>
+          <div class="section-head-left">
+            <span class="section-badge">총 ${{sorted.length}}개 (코스피 ${{kp}} / 코스닥 ${{kd}})</span>
+            ${{state.selectedSector !== idx ? `<button class="btn" style="padding:4px 10px;font-size:0.78rem" onclick="selectSector(${{idx}})">이 섹터만 보기</button>` : ''}}
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>종목명 / 코드</th>
+                <th>시장</th>
+                <th class="num">시가총액</th>
+                <th class="num">현재가</th>
+                <th class="num">등락률</th>
+                <th>세부업종</th>
+                <th>관련 테마</th>
+                <th>주요제품</th>
+              </tr>
+            </thead>
+            <tbody>${{rowsHtml}}</tbody>
+          </table>
+        </div>
+        ${{remaining > 0 ? `
+          <div class="more-bar">
+            <button class="btn" onclick="expandSector(${{idx}})">나머지 ${{remaining}}개 종목 모두 펼치기</button>
+          </div>
+        ` : ''}}
+      </section>
+    `;
+  }});
+
+  area.innerHTML = html;
+}}
+
+function render() {{
+  const baseList = getFilteredStocks(true);
+  const filtered = getFilteredStocks(false);
+  renderStats(baseList);
+  renderSectorGrid(baseList);
+  renderContent(filtered);
+  document.getElementById('btnResetSector').style.display = state.selectedSector !== null ? 'inline-block' : 'none';
+  document.getElementById('clearSearch').style.display = state.search ? 'block' : 'none';
+}}
+
+window.selectSector = function(idx) {{
+  state.selectedSector = (state.selectedSector === idx) ? null : idx;
+  render();
+  if (state.selectedSector !== null) {{
+    document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+}};
+
+window.expandSector = function(idx) {{
+  state.expandedSectors.add(idx);
+  render();
+}};
+
+window.quickSearch = function(term) {{
+  state.search = term;
+  state.selectedSector = null;
+  document.getElementById('searchInput').value = term;
+  render();
+}};
+
+// Events
+let searchTimer = null;
+document.getElementById('searchInput').addEventListener('input', e => {{
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {{
+    state.search = e.target.value;
+    if (state.search.trim()) state.selectedSector = null;
+    render();
+  }}, 120);
+}});
+document.getElementById('clearSearch').addEventListener('click', () => {{
+  state.search = '';
+  document.getElementById('searchInput').value = '';
+  render();
+}});
+document.querySelectorAll('#marketFilter .pill').forEach(btn => {{
+  btn.addEventListener('click', () => {{
+    document.querySelectorAll('#marketFilter .pill').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.market = btn.dataset.mkt;
+    render();
+  }});
+}});
+document.getElementById('sortSelect').addEventListener('change', e => {{
+  state.sort = e.target.value;
+  render();
+}});
+document.getElementById('hideSpac').addEventListener('change', e => {{
+  state.hideSpac = e.target.checked;
+  if (state.hideSpac && state.selectedSector === SPAC_IDX) state.selectedSector = null;
+  render();
+}});
+document.getElementById('btnResetSector').addEventListener('click', () => {{
+  state.selectedSector = null;
+  render();
+}});
+document.getElementById('btnTheme').addEventListener('click', () => {{
+  document.body.classList.toggle('light');
+  document.getElementById('btnTheme').textContent = document.body.classList.contains('light') ? '다크 모드' : '라이트 모드';
+}});
+document.getElementById('btnCsv').addEventListener('click', () => {{
+  const rows = sortList(getFilteredStocks(false));
+  const header = ['섹터', '시장', '종목코드', '종목명', '시가총액(억원)', '현재가', '등락률(%)', '세부업종', '관련테마', '주요제품'];
+  const csvLines = [header.join(',')];
+  for (const s of rows) {{
+    const cols = [
+      SECTORS[s[3]].name,
+      s[2] === 0 ? 'KOSPI' : 'KOSDAQ',
+      '="' + s[0] + '"',
+      s[1],
+      s[4],
+      s[5],
+      s[6],
+      s[7],
+      (s[9] || []).join(' / '),
+      s[8]
+    ].map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"');
+    csvLines.push(cols.join(','));
+  }}
+  const blob = new Blob(['\\uFEFF' + csvLines.join('\\n')], {{ type: 'text/csv;charset=utf-8;' }});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'krx_all_stocks_by_sector.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+}});
+
+render();
+</script>
+</body>
+</html>
+"""
+    with open(OUT_HTML, "w", encoding="utf-8") as f:
+        f.write(html_doc)
+    return len(html_doc)
+
+
+def main():
+    with open(RAW_PATH, encoding="utf-8") as f:
+        stocks = json.load(f)
+
+    groups = defaultdict(list)
+    for s in stocks:
+        sec = classify(s)
+        s["sector"] = sec
+        groups[sec].append(s)
+
+    size = build_html(stocks)
+    print(f"Generated {OUT_HTML} ({size/1024:.1f} KB) with {len(stocks)} stocks across {len(groups)} sectors\n")
+    for m in SECTOR_META:
+        sec = m[0]
+        items = sorted(groups[sec], key=lambda x: -x["market_cap"])
+        kp = sum(1 for x in items if x["market"] == "KOSPI")
+        kd = len(items) - kp
+        top6 = ", ".join(x["name"] for x in items[:6])
+        print(f"[{sec:14s}] {len(items):4d} (코스피 {kp:3d} / 코스닥 {kd:3d}) | Top: {top6}")
+
+
+if __name__ == "__main__":
+    main()

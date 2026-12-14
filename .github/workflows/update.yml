@@ -1,0 +1,43 @@
+name: Daily KRX Sector Map Update
+
+on:
+  schedule:
+    # 평일(월~금) 한국시간(KST) 오후 4시 00분 (UTC 07:00) 자동 실행
+    - cron: '0 7 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch KRX & Naver Finance data
+        run: python fetch_data.py
+
+      - name: Build index.html
+        run: python build_html.py
+
+      - name: Commit and push updated index.html
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            TZ=Asia/Seoul git commit -m "chore: update KRX sector map ($(date '+%Y-%m-%d %H:%M KST'))"
+            git push
+          fi
