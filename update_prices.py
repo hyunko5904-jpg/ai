@@ -99,11 +99,17 @@ def main():
                 mv = int(float(mv_str))
             except Exception:
                 mv = 0
-            # [marketCap(억원), closePrice, fluctuationsRatio]
+            tv_str = str(s.get("accumulatedTradingValue", "0")).replace(",", "")
+            try:
+                tv = int(float(tv_str))
+            except Exception:
+                tv = 0
+            # [marketCap(억원), closePrice, fluctuationsRatio, tradingValue(백만원)]
             prices[code] = [
                 mv,
                 str(s.get("closePrice", "")),
                 str(s.get("fluctuationsRatio", "")),
+                tv,
             ]
 
     market_trend = fetch_market_trend()

@@ -41,6 +41,7 @@ def fetch_kind_corplist():
                 "market_cap": 0,  # 억원
                 "price": "",
                 "change_rate": "",
+                "trading_value": 0,  # 백만원
             }
     return corps
 
@@ -68,10 +69,16 @@ def fetch_naver_market_values():
                     mv = int(float(mv_str))
                 except Exception:
                     mv = 0
+                tv_str = str(s.get("accumulatedTradingValue", "0")).replace(",", "")
+                try:
+                    tv = int(float(tv_str))
+                except Exception:
+                    tv = 0
                 mv_map[code] = {
                     "market_cap": mv,
                     "price": str(s.get("closePrice", "")),
                     "change_rate": str(s.get("fluctuationsRatio", "")),
+                    "trading_value": tv,
                     "stockEndType": s.get("stockEndType", ""),
                     "stockName": s.get("stockName", ""),
                     "market": market,
@@ -244,6 +251,7 @@ def main():
             item["market_cap"] = mv_map[code]["market_cap"]
             item["price"] = mv_map[code]["price"]
             item["change_rate"] = mv_map[code]["change_rate"]
+            item["trading_value"] = mv_map[code]["trading_value"]
         if code in ind_map:
             item["naver_industry"] = ind_map[code]
         if code in theme_map:

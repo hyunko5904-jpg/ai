@@ -382,23 +382,42 @@ def classify(s):
 
 def build_html(stocks):
     # Compact payload to keep HTML fast & lightweight
-    # Fields: [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap, price, changeRate, subInd, products, themes]
+    # Fields: [code, name, market(0=KOSPI,1=KOSDAQ), sectorIdx, marketCap, price, changeRate, subInd, products, themes, tradingValue(백만원)]
     sector_names = [m[0] for m in SECTOR_META]
     sec_to_idx = {name: i for i, name in enumerate(sector_names)}
 
+    prices_file = BASE_DIR / "prices.json"
+    initial_trend = {}
+    initial_prices = {}
+    if prices_file.exists():
+        try:
+            with open(prices_file, encoding="utf-8") as pf:
+                pdata = json.load(pf)
+                initial_trend = pdata.get("market_trend", {})
+                initial_prices = pdata.get("prices", {})
+        except Exception:
+            initial_trend = {}
+            initial_prices = {}
+
     compact_stocks = []
     for s in sorted(stocks, key=lambda x: (-x["market_cap"], x["name"])):
+        p_info = initial_prices.get(s["code"])
+        mc = p_info[0] if p_info and len(p_info) > 0 else s["market_cap"]
+        pr = p_info[1] if p_info and len(p_info) > 1 else s["price"]
+        cr = p_info[2] if p_info and len(p_info) > 2 else s["change_rate"]
+        tv = p_info[3] if p_info and len(p_info) > 3 else s.get("trading_value", 0)
         compact_stocks.append([
             s["code"],
             s["name"],
             0 if s["market"] == "KOSPI" else 1,
             sec_to_idx[s["sector"]],
-            s["market_cap"],
-            s["price"],
-            s["change_rate"],
+            mc,
+            pr,
+            cr,
             s.get("naver_industry") or s.get("kind_industry") or "",
             (s.get("products") or "")[:90],
             s.get("themes", [])[:5],
+            tv,
         ])
 
     sector_meta_json = json.dumps(
@@ -406,14 +425,6 @@ def build_html(stocks):
         ensure_ascii=False,
     )
     stocks_json = json.dumps(compact_stocks, ensure_ascii=False, separators=(",", ":"))
-    prices_file = BASE_DIR / "prices.json"
-    initial_trend = {}
-    if prices_file.exists():
-        try:
-            with open(prices_file, encoding="utf-8") as pf:
-                initial_trend = json.load(pf).get("market_trend", {})
-        except Exception:
-            initial_trend = {}
     trend_json = json.dumps(initial_trend, ensure_ascii=False, separators=(",", ":"))
     generated_at = datetime.now(KST).strftime("%Y-%m-%d %H:%M KST")
 
@@ -891,8 +902,9 @@ def build_html(stocks):
     </div>
     <select class="ctrl-select" id="sortSelect">
       <option value="cap">시가총액순</option>
-      <option value="name">종목명순</option>
+      <option value="tv">거래대금순</option>
       <option value="rate">등락률순</option>
+      <option value="name">종목명순</option>
     </select>
     <label class="chk-wrap">
       <input type="checkbox" id="hideSpac" />
@@ -939,6 +951,22 @@ function fmtCap(eok) {{
   return `${{eok.toLocaleString()}}억`;
 }}
 
+function fmtTradingVal(mil) {{
+  if (!mil || mil <= 0) return '-';
+  if (mil >= 1000000) {{
+    const jo = Math.floor(mil / 1000000);
+    const eok = Math.round((mil % 1000000) / 100);
+    return eok > 0 ? `${{jo.toLocaleString()}}조 ${{eok.toLocaleString()}}억` : `${{jo.toLocaleString()}}조`;
+  }}
+  if (mil >= 1000) {{
+    return `${{Math.round(mil / 100).toLocaleString()}}억`;
+  }}
+  if (mil >= 100) {{
+    return `${{(mil / 100).toFixed(1)}}억`;
+  }}
+  return `${{mil.toLocaleString()}}백만`;
+}}
+
 function fmtRate(r) {{
   if (r === '' || r === null || r === undefined) return '<span class="rate-flat">-</span>';
   const v = parseFloat(r);
@@ -970,6 +998,7 @@ function sortList(arr) {{
   const copy = arr.slice();
   const activeSort = state.headerSort || state.sort;
   if (activeSort === 'cap') copy.sort((a, b) => (b[4] - a[4]) || a[1].localeCompare(b[1], 'ko'));
+  else if (activeSort === 'tv') copy.sort((a, b) => ((b[10] || 0) - (a[10] || 0)) || (b[4] - a[4]));
   else if (activeSort === 'name') copy.sort((a, b) => a[1].localeCompare(b[1], 'ko'));
   else if (activeSort === 'rate') copy.sort((a, b) => (parseFloat(b[6] || -999) - parseFloat(a[6] || -999)) || (b[4] - a[4]));
   return copy;
@@ -1119,6 +1148,7 @@ function renderRow(s) {{
       <td class="num">${{fmtCap(s[4])}}</td>
       <td class="num">${{s[5] ? esc(s[5]) + '원' : '-'}}</td>
       <td class="num">${{fmtRate(s[6])}}</td>
+      <td class="num">${{fmtTradingVal(s[10])}}</td>
       <td class="sub-ind">${{esc(s[7])}}</td>
       <td><div class="theme-wrap">${{themesHtml}}</div></td>
       <td class="prod-txt" title="${{esc(s[8])}}">${{esc(s[8])}}</td>
@@ -1174,6 +1204,7 @@ function renderContent(filtered) {{
                 <th class="num th-sort ${{state.headerSort === 'cap' ? 'active' : ''}}" onclick="toggleHeaderSort('cap')" title="클릭: 시가총액 내림차순 / 재클릭: 원래대로">시가총액<span class="sort-ico">${{state.headerSort === 'cap' ? '▼' : '⇅'}}</span></th>
                 <th class="num">현재가</th>
                 <th class="num th-sort ${{state.headerSort === 'rate' ? 'active' : ''}}" onclick="toggleHeaderSort('rate')" title="클릭: 등락률 내림차순 / 재클릭: 원래대로">등락률<span class="sort-ico">${{state.headerSort === 'rate' ? '▼' : '⇅'}}</span></th>
+                <th class="num th-sort ${{state.headerSort === 'tv' ? 'active' : ''}}" onclick="toggleHeaderSort('tv')" title="클릭: 당일 거래대금 내림차순 / 재클릭: 원래대로">거래대금<span class="sort-ico">${{state.headerSort === 'tv' ? '▼' : '⇅'}}</span></th>
                 <th>세부업종</th>
                 <th>관련 테마</th>
                 <th>주요제품</th>
@@ -1274,7 +1305,7 @@ document.getElementById('btnTheme').addEventListener('click', () => {{
 }});
 document.getElementById('btnCsv').addEventListener('click', () => {{
   const rows = sortList(getFilteredStocks(false));
-  const header = ['섹터', '시장', '종목코드', '종목명', '시가총액(억원)', '현재가', '등락률(%)', '세부업종', '관련테마', '주요제품'];
+  const header = ['섹터', '시장', '종목코드', '종목명', '시가총액(억원)', '현재가', '등락률(%)', '거래대금(백만원)', '세부업종', '관련테마', '주요제품'];
   const csvLines = [header.join(',')];
   for (const s of rows) {{
     const cols = [
@@ -1285,6 +1316,7 @@ document.getElementById('btnCsv').addEventListener('click', () => {{
       s[4],
       s[5],
       s[6],
+      s[10] || 0,
       s[7],
       (s[9] || []).join(' / '),
       s[8]
@@ -1318,6 +1350,7 @@ async function refreshPrices(isManual = false) {{
         s[4] = p[0];
         s[5] = p[1];
         s[6] = p[2];
+        if (p.length > 3) s[10] = p[3];
         updated++;
       }}
     }}
