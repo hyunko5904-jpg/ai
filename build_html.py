@@ -715,6 +715,15 @@ def build_html(stocks):
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
   }}
+  th.th-sort {{
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.15s;
+  }}
+  th.th-sort:hover {{ color: var(--accent); }}
+  th.th-sort.active {{ color: var(--accent); }}
+  .sort-ico {{ font-size: 0.72rem; margin-left: 3px; opacity: 0.7; }}
+  th.th-sort.active .sort-ico {{ opacity: 1; }}
   td {{
     padding: 9px 14px;
     border-bottom: 1px solid var(--border);
@@ -841,6 +850,7 @@ const state = {{
   search: '',
   market: 'all',
   sort: 'cap',
+  headerSort: null, // null | 'cap' | 'rate'
   hideSpac: false,
   selectedSector: null, // null = all
   expandedSectors: new Set()
@@ -889,9 +899,10 @@ function getFilteredStocks(ignoreSector = false) {{
 
 function sortList(arr) {{
   const copy = arr.slice();
-  if (state.sort === 'cap') copy.sort((a, b) => (b[4] - a[4]) || a[1].localeCompare(b[1], 'ko'));
-  else if (state.sort === 'name') copy.sort((a, b) => a[1].localeCompare(b[1], 'ko'));
-  else if (state.sort === 'rate') copy.sort((a, b) => (parseFloat(b[6] || -999) - parseFloat(a[6] || -999)));
+  const activeSort = state.headerSort || state.sort;
+  if (activeSort === 'cap') copy.sort((a, b) => (b[4] - a[4]) || a[1].localeCompare(b[1], 'ko'));
+  else if (activeSort === 'name') copy.sort((a, b) => a[1].localeCompare(b[1], 'ko'));
+  else if (activeSort === 'rate') copy.sort((a, b) => (parseFloat(b[6] || -999) - parseFloat(a[6] || -999)) || (b[4] - a[4]));
   return copy;
 }}
 
@@ -1038,9 +1049,9 @@ function renderContent(filtered) {{
               <tr>
                 <th>종목명 / 코드</th>
                 <th>시장</th>
-                <th class="num">시가총액</th>
+                <th class="num th-sort ${{state.headerSort === 'cap' ? 'active' : ''}}" onclick="toggleHeaderSort('cap')" title="클릭: 시가총액 내림차순 / 재클릭: 원래대로">시가총액<span class="sort-ico">${{state.headerSort === 'cap' ? '▼' : '⇅'}}</span></th>
                 <th class="num">현재가</th>
-                <th class="num">등락률</th>
+                <th class="num th-sort ${{state.headerSort === 'rate' ? 'active' : ''}}" onclick="toggleHeaderSort('rate')" title="클릭: 등락률 내림차순 / 재클릭: 원래대로">등락률<span class="sort-ico">${{state.headerSort === 'rate' ? '▼' : '⇅'}}</span></th>
                 <th>세부업종</th>
                 <th>관련 테마</th>
                 <th>주요제품</th>
@@ -1084,6 +1095,12 @@ window.expandSector = function(idx) {{
   render();
 }};
 
+window.toggleHeaderSort = function(field) {{
+  state.headerSort = (state.headerSort === field) ? null : field;
+  document.getElementById('sortSelect').value = state.headerSort || state.sort;
+  render();
+}};
+
 window.quickSearch = function(term) {{
   state.search = term;
   state.selectedSector = null;
@@ -1116,6 +1133,7 @@ document.querySelectorAll('#marketFilter .pill').forEach(btn => {{
 }});
 document.getElementById('sortSelect').addEventListener('change', e => {{
   state.sort = e.target.value;
+  state.headerSort = null;
   render();
 }});
 document.getElementById('hideSpac').addEventListener('change', e => {{
