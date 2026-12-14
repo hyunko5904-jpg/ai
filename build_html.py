@@ -506,10 +506,11 @@ def build_html(stocks):
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 14px 16px;
+    transition: border-color 0.15s, box-shadow 0.15s;
   }}
-  .stat-card.special {{
-    background: var(--special-bg);
-    border-color: var(--special-border);
+  .stat-card.active {{
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
   }}
   .stat-label {{ font-size: 0.78rem; color: var(--muted); font-weight: 600; }}
   .stat-val {{ font-size: 1.35rem; font-weight: 800; margin-top: 2px; }}
@@ -618,10 +619,6 @@ def build_html(stocks):
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
   }}
-  .sec-card.special {{
-    border-color: var(--special-border);
-    background: linear-gradient(135deg, var(--surface) 60%, var(--special-bg) 100%);
-  }}
   .sec-top {{
     display: flex;
     justify-content: space-between;
@@ -671,7 +668,6 @@ def build_html(stocks):
     margin-bottom: 18px;
     overflow: hidden;
   }}
-  .section-block.special {{ border-color: var(--special-border); }}
   .section-head {{
     padding: 14px 18px;
     background: var(--surface-2);
@@ -924,12 +920,12 @@ function renderStats(baseList) {{
       <div class="stat-val">${{state.hideSpac ? SECTORS.length - 1 : SECTORS.length}}개</div>
       <div class="stat-sub">전 종목 100% 매핑 완료</div>
     </div>
-    <div class="stat-card special" style="cursor:pointer" onclick="selectSector(${{BATTERY_IDX}})">
+    <div class="stat-card ${{state.selectedSector === BATTERY_IDX ? 'active' : ''}}" style="cursor:pointer" onclick="selectSector(${{BATTERY_IDX}})">
       <div class="stat-label">별도 섹터 · 2차전지</div>
       <div class="stat-val">${{batCount.toLocaleString()}}개</div>
       <div class="stat-sub">셀·소재·장비·전고체·폐배터리</div>
     </div>
-    <div class="stat-card special" style="cursor:pointer" onclick="selectSector(${{ECO_IDX}})">
+    <div class="stat-card ${{state.selectedSector === ECO_IDX ? 'active' : ''}}" style="cursor:pointer" onclick="selectSector(${{ECO_IDX}})">
       <div class="stat-label">별도 섹터 · 친환경·신재생</div>
       <div class="stat-val">${{ecoCount.toLocaleString()}}개</div>
       <div class="stat-sub">태양광·풍력·수소·폐기물·수처리</div>
