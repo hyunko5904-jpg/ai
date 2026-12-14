@@ -791,9 +791,10 @@ def build_html(stocks):
   <header>
     <div class="title-wrap">
       <h1>한국 코스피·코스닥 전 종목 주요 섹터 분류표</h1>
-      <p>KRX 상장법인 전체(코스피 + 코스닥) · 네이버 업종/테마 + KIND 주요제품 기반 분류 · <strong>2차전지</strong> 및 <strong>친환경·신재생</strong> 별도 섹터 분리 · 생성: {generated_at}</p>
+      <p>KRX 상장법인 전체(코스피 + 코스닥) · <strong>2차전지</strong> 및 <strong>친환경·신재생</strong> 별도 섹터 분리 · 시세 기준: <strong id="updatedAt">{generated_at}</strong> (장중 15분 간격 자동 갱신)</p>
     </div>
     <div class="header-actions">
+      <button class="btn active" id="btnRefresh">시세 새로고침</button>
       <button class="btn" id="btnTheme">라이트 모드</button>
       <button class="btn" id="btnCsv">CSV 내보내기</button>
     </div>
@@ -1158,7 +1159,53 @@ document.getElementById('btnCsv').addEventListener('click', () => {{
   URL.revokeObjectURL(url);
 }});
 
+async function refreshPrices(isManual = false) {{
+  const btn = document.getElementById('btnRefresh');
+  if (isManual) {{
+    btn.disabled = true;
+    btn.textContent = '갱신 중...';
+  }}
+  try {{
+    const res = await fetch('./prices.json?t=' + Date.now(), {{ cache: 'no-store' }});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const map = data.prices || {{}};
+    let updated = 0;
+    for (const s of STOCKS) {{
+      const p = map[s[0]];
+      if (p) {{
+        s[4] = p[0];
+        s[5] = p[1];
+        s[6] = p[2];
+        updated++;
+      }}
+    }}
+    if (data.updated_at) {{
+      document.getElementById('updatedAt').textContent = data.updated_at;
+    }}
+    render();
+    if (isManual) {{
+      btn.textContent = `갱신 완료 (${{updated}}종목)`;
+      setTimeout(() => {{
+        btn.textContent = '시세 새로고침';
+        btn.disabled = false;
+      }}, 2000);
+    }}
+  }} catch (err) {{
+    if (isManual) {{
+      btn.textContent = '갱신 실패 (재시도)';
+      setTimeout(() => {{
+        btn.textContent = '시세 새로고침';
+        btn.disabled = false;
+      }}, 2500);
+    }}
+  }}
+}}
+
+document.getElementById('btnRefresh').addEventListener('click', () => refreshPrices(true));
+
 render();
+refreshPrices(false);
 </script>
 </body>
 </html>

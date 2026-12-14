@@ -1,0 +1,45 @@
+name: Intraday KRX Price Update (15m)
+
+on:
+  schedule:
+    # 평일(월~금) 장중 한국시간(KST) 09:00 ~ 15:45 매 15분마다 실행 (UTC 00:00 ~ 06:45)
+    - cron: '0,15,30,45 0-6 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: krx-sector-map-update
+  cancel-in-progress: false
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Fetch latest KOSPI & KOSDAQ prices
+        run: python update_prices.py
+
+      - name: Commit and push updated prices.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prices.json
+          if git diff --cached --quiet; then
+            echo "No price changes."
+          else
+            TZ=Asia/Seoul git commit -m "chore: update intraday prices ($(date '+%Y-%m-%d %H:%M KST'))"
+            git pull --rebase origin main
+            git push
+          fi

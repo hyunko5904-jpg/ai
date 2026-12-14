@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: krx-sector-map-update
+  cancel-in-progress: false
+
 jobs:
   update-data:
     runs-on: ubuntu-latest
@@ -27,17 +31,20 @@ jobs:
       - name: Fetch KRX & Naver Finance data
         run: python fetch_data.py
 
-      - name: Build index.html
-        run: python build_html.py
+      - name: Build index.html & prices.json
+        run: |
+          python build_html.py
+          python update_prices.py
 
-      - name: Commit and push updated index.html
+      - name: Commit and push updated index.html and prices.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html
+          git add index.html prices.json
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            TZ=Asia/Seoul git commit -m "chore: update KRX sector map ($(date '+%Y-%m-%d %H:%M KST'))"
+            TZ=Asia/Seoul git commit -m "chore: daily full update ($(date '+%Y-%m-%d %H:%M KST'))"
+            git pull --rebase origin main
             git push
           fi
