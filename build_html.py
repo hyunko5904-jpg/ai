@@ -416,7 +416,7 @@ def build_html(stocks):
             cr,
             s.get("naver_industry") or s.get("kind_industry") or "",
             (s.get("products") or "")[:90],
-            s.get("themes", [])[:5],
+            s.get("themes", []),
             tv,
         ])
 
@@ -576,27 +576,107 @@ def build_html(stocks):
     font-variant-numeric: tabular-nums;
   }}
 
-  /* Stats bar */
-  .stats-row {{
+  /* Leading Sectors & Themes TOP 2 row */
+  .leaders-row {{
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 20px;
   }}
-  .stat-card {{
+  @media (max-width: 1150px) {{
+    .leaders-row {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  }}
+  @media (max-width: 640px) {{
+    .leaders-row {{ grid-template-columns: 1fr; }}
+  }}
+  .leader-card {{
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 14px 16px;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    padding: 13px 15px;
+    cursor: pointer;
+    transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }}
-  .stat-card.active {{
+  .leader-card:hover {{
+    transform: translateY(-2px);
+    border-color: var(--accent);
+  }}
+  .leader-card.active {{
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
   }}
-  .stat-label {{ font-size: 0.78rem; color: var(--muted); font-weight: 600; }}
-  .stat-val {{ font-size: 1.35rem; font-weight: 800; margin-top: 2px; }}
-  .stat-sub {{ font-size: 0.76rem; color: var(--muted); margin-top: 2px; }}
+  .leader-top {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }}
+  .leader-kind {{
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }}
+  .rank-pill {{
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(239, 68, 68, 0.16);
+    color: #f87171;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+  }}
+  .rank-pill.r2 {{
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--accent);
+    border-color: rgba(56, 189, 248, 0.35);
+  }}
+  body.light .rank-pill {{ color: #dc2626; }}
+  .score-badge {{
+    font-size: 0.78rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }}
+  .leader-name {{
+    font-size: 1.12rem;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .leader-metrics {{
+    font-size: 0.77rem;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-variant-numeric: tabular-nums;
+  }}
+  .leader-stock {{
+    font-size: 0.78rem;
+    color: var(--muted);
+    padding-top: 5px;
+    border-top: 1px dashed var(--border);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .leader-stock strong {{ color: var(--text); font-weight: 700; }}
 
   /* Controls */
   .controls {{
@@ -888,7 +968,7 @@ def build_html(stocks):
   </header>
 
   <div class="trend-row" id="trendRow"></div>
-  <div class="stats-row" id="statsRow"></div>
+  <div class="leaders-row" id="leadersRow"></div>
 
   <div class="controls">
     <div class="search-box">
@@ -1059,35 +1139,204 @@ function renderMarketTrend() {{
   }}).join('');
 }}
 
-function renderStats(baseList) {{
-  const total = baseList.length;
-  const kospi = baseList.filter(s => s[2] === 0).length;
-  const kosdaq = baseList.filter(s => s[2] === 1).length;
-  const batCount = baseList.filter(s => s[3] === BATTERY_IDX).length;
-  const ecoCount = baseList.filter(s => s[3] === ECO_IDX).length;
+function scoreLeaderGroups(groupMap, minCount) {{
+  // Universe trading value 90th percentile for time-adaptive liquidity weighting
+  const activeTvs = [];
+  for (const s of STOCKS) {{
+    if (s[3] === SPAC_IDX) continue;
+    if (state.market !== 'all' && String(s[2]) !== state.market) continue;
+    if ((s[10] || 0) > 0) activeTvs.push(s[10]);
+  }}
+  activeTvs.sort((a, b) => a - b);
+  const p90 = activeTvs.length ? activeTvs[Math.floor(activeTvs.length * 0.9)] : 2000;
+  const leaderRef = Math.max(2000, p90);
+  const logRef = Math.log10(1 + leaderRef);
 
-  document.getElementById('statsRow').innerHTML = `
-    <div class="stat-card">
-      <div class="stat-label">조회 종목 수</div>
-      <div class="stat-val">${{total.toLocaleString()}}개</div>
-      <div class="stat-sub">코스피 ${{kospi.toLocaleString()}} · 코스닥 ${{kosdaq.toLocaleString()}}</div>
-    </div>
-    <div class="stat-card">
-      <div class="stat-label">분류 섹터 수</div>
-      <div class="stat-val">${{state.hideSpac ? SECTORS.length - 1 : SECTORS.length}}개</div>
-      <div class="stat-sub">전 종목 100% 매핑 완료</div>
-    </div>
-    <div class="stat-card ${{state.selectedSector === BATTERY_IDX ? 'active' : ''}}" style="cursor:pointer" onclick="selectSector(${{BATTERY_IDX}})">
-      <div class="stat-label">별도 섹터 · 2차전지</div>
-      <div class="stat-val">${{batCount.toLocaleString()}}개</div>
-      <div class="stat-sub">셀·소재·장비·전고체·폐배터리</div>
-    </div>
-    <div class="stat-card ${{state.selectedSector === ECO_IDX ? 'active' : ''}}" style="cursor:pointer" onclick="selectSector(${{ECO_IDX}})">
-      <div class="stat-label">별도 섹터 · 친환경·신재생</div>
-      <div class="stat-val">${{ecoCount.toLocaleString()}}개</div>
-      <div class="stat-sub">태양광·풍력·수소·폐기물·수처리</div>
-    </div>
-  `;
+  const stats = [];
+  for (const [key, entry] of groupMap.entries()) {{
+    const arr = entry.items;
+    const n = arr.length;
+    if (n < minCount) continue;
+
+    let upCount = 0, up5 = 0, up10 = 0, up20 = 0;
+    let rateSum = 0, wSum = 0, vwapSum = 0, totTv = 0, upTv = 0, surgeSum = 0;
+    let bestPos = null, bestPosScore = -Infinity, bestAny = null, bestAnyRate = -Infinity;
+
+    for (const s of arr) {{
+      const r = parseFloat(s[6]);
+      const rate = isNaN(r) ? 0 : r;
+      const tv = s[10] || 0;
+      rateSum += rate;
+      const w = Math.sqrt(Math.max(1, tv));
+      wSum += w;
+      vwapSum += rate * w;
+      totTv += tv;
+
+      if (rate > bestAnyRate) {{
+        bestAnyRate = rate;
+        bestAny = s;
+      }}
+      if (rate > 0) {{
+        upCount++;
+        upTv += tv;
+        const lScore = rate * Math.log10(10 + tv);
+        if (lScore > bestPosScore) {{
+          bestPosScore = lScore;
+          bestPos = s;
+        }}
+      }}
+      if (rate >= 5) {{
+        up5++;
+        if (rate >= 10) up10++;
+        if (rate >= 20) up20++;
+        const lw = Math.min(1.5, Math.max(0.25, Math.log10(1 + tv) / logRef));
+        const pts = rate >= 29.5 ? 10 : (rate >= 20 ? 6 : (rate >= 10 ? 3 : 1));
+        surgeSum += pts * lw;
+      }}
+    }}
+
+    const upRatio = upCount / n;
+    const breadthGate = Math.min(1.0, Math.max(0.25, upRatio / 0.45));
+    const rawSurge = (surgeSum / Math.pow(n, 0.55)) * breadthGate;
+    const avgRate = rateSum / n;
+    const vwapRate = wSum > 0 ? (vwapSum / wSum) : avgRate;
+    const effRate = 0.5 * avgRate + 0.5 * vwapRate;
+    const upTvShare = upTv / Math.max(1, totTv);
+    const rawUpTv = Math.log10(1 + upTv / Math.pow(n, 0.3)) * (0.7 + 0.3 * upTvShare) * breadthGate;
+
+    const leader = bestPos || bestAny;
+    const lRate = leader ? (parseFloat(leader[6]) || 0) : 0;
+    const lTv = leader ? (leader[10] || 0) : 0;
+    const rawLeader = lRate <= 0
+      ? 0
+      : Math.min(1.2, lRate / 15.0) * Math.min(1.2, Math.log10(1 + lTv) / logRef) * breadthGate;
+
+    stats.push({{
+      key,
+      name: entry.name,
+      color: entry.color || '#38bdf8',
+      sectorIdx: entry.sectorIdx,
+      n,
+      upPct: Math.round(upRatio * 100),
+      upRatio,
+      avgRate,
+      effRate,
+      up5,
+      up10,
+      up20,
+      upTv,
+      upTvShare,
+      leader,
+      lRate,
+      rawSurge,
+      rawUpTv,
+      rawLeader,
+    }});
+  }}
+
+  let maxS = 0, maxT = 0, maxL = 0;
+  for (const x of stats) {{
+    if (x.rawSurge > maxS) maxS = x.rawSurge;
+    if (x.rawUpTv > maxT) maxT = x.rawUpTv;
+    if (x.rawLeader > maxL) maxL = x.rawLeader;
+  }}
+  maxS = maxS || 1;
+  maxT = maxT || 1;
+  maxL = maxL || 1;
+
+  for (const x of stats) {{
+    const s1 = 35 * (0.7 * (x.rawSurge / maxS) + 0.3 * Math.min(1.0, x.rawSurge / 3.0));
+    let s2 = 25 * (0.5 * x.upRatio + 0.5 * Math.max(0.0, Math.min(1.0, x.effRate / 4.5)));
+    if (x.avgRate < 0) s2 *= 0.4;
+    const s3 = 25 * (0.75 * (x.rawUpTv / maxT) + 0.25 * x.upTvShare);
+    const s4 = 15 * (0.6 * (x.rawLeader / maxL) + 0.4 * Math.min(1.0, x.rawLeader));
+    x.score = Math.round(Math.max(0, Math.min(100, s1 + s2 + s3 + s4)));
+  }}
+
+  stats.sort((a, b) => (b.score - a.score) || (b.effRate - a.effRate));
+  return stats;
+}}
+
+function renderLeaders() {{
+  const secMap = new Map();
+  const themeMap = new Map();
+
+  for (const s of STOCKS) {{
+    if (s[3] === SPAC_IDX) continue;
+    if (state.market !== 'all' && String(s[2]) !== state.market) continue;
+
+    if (!secMap.has(s[3])) {{
+      secMap.set(s[3], {{
+        name: SECTORS[s[3]].name,
+        color: SECTORS[s[3]].color,
+        sectorIdx: s[3],
+        items: [],
+      }});
+    }}
+    secMap.get(s[3]).items.push(s);
+
+    for (const t of (s[9] || [])) {{
+      if (!themeMap.has(t)) {{
+        themeMap.set(t, {{ name: t, color: '#f59e0b', sectorIdx: null, items: [] }});
+      }}
+      themeMap.get(t).items.push(s);
+    }}
+  }}
+
+  const topSectors = scoreLeaderGroups(secMap, 3).slice(0, 2);
+  const topThemes = scoreLeaderGroups(themeMap, 5).slice(0, 2);
+
+  function buildCard(item, rank, kind) {{
+    if (!item) return '';
+    const isSector = kind === 'sector';
+    const isActive = isSector
+      ? (state.selectedSector === item.sectorIdx && !state.search.trim())
+      : (state.search.trim().toLowerCase() === item.name.toLowerCase());
+    const onClickJs = isSector
+      ? `focusLeaderSector(${{item.sectorIdx}})`
+      : `focusLeaderTheme('${{esc(item.name)}}')`;
+    const surgeTxt = item.up20 > 0
+      ? `+10%↑ ${{item.up10}}개 (+20%↑ ${{item.up20}})`
+      : (item.up10 > 0 ? `+10%↑ ${{item.up10}}개` : `+5%↑ ${{item.up5}}개`);
+    const avgHtml = item.avgRate > 0
+      ? `<span class="rate-up">+${{item.avgRate.toFixed(2)}}%</span>`
+      : (item.avgRate < 0 ? `<span class="rate-down">${{item.avgRate.toFixed(2)}}%</span>` : '0.00%');
+    const leaderHtml = item.leader
+      ? `대장 <strong>${{esc(item.leader[1])}}</strong> ${{fmtRate(item.leader[6])}} · ${{fmtTradingVal(item.leader[10])}}`
+      : '-';
+
+    return `
+      <div class="leader-card ${{isActive ? 'active' : ''}}" onclick="${{onClickJs}}" title="클릭하면 해당 ${{isSector ? '섹터' : '테마'}} 종목을 등락률 높은 순으로 조회합니다">
+        <div class="leader-top">
+          <span class="leader-kind">
+            <span class="rank-pill ${{rank === 2 ? 'r2' : ''}}">${{rank}}위</span>
+            <span>실시간 주도 ${{isSector ? '섹터' : '테마'}}</span>
+          </span>
+          <span class="score-badge">주도력 ${{item.score}}점</span>
+        </div>
+        <div class="leader-name">
+          <span class="sec-dot" style="background:${{item.color}}"></span>
+          <span>${{esc(item.name)}}</span>
+        </div>
+        <div class="leader-metrics">
+          <span>평균 ${{avgHtml}}</span>
+          <span>· 상승 ${{item.upPct}}%</span>
+          <span>· ${{surgeTxt}}</span>
+          <span>· 상승대금 ${{fmtTradingVal(item.upTv)}}</span>
+        </div>
+        <div class="leader-stock">${{leaderHtml}}</div>
+      </div>
+    `;
+  }}
+
+  const cardsHtml = [
+    buildCard(topSectors[0], 1, 'sector'),
+    buildCard(topSectors[1], 2, 'sector'),
+    buildCard(topThemes[0], 1, 'theme'),
+    buildCard(topThemes[1], 2, 'theme'),
+  ].join('');
+
+  document.getElementById('leadersRow').innerHTML = cardsHtml;
 }}
 
 function renderSectorGrid(baseList) {{
@@ -1231,12 +1480,49 @@ function render() {{
   const baseList = getFilteredStocks(true);
   const filtered = getFilteredStocks(false);
   renderMarketTrend();
-  renderStats(baseList);
+  renderLeaders();
   renderSectorGrid(baseList);
   renderContent(filtered);
-  document.getElementById('btnResetSector').style.display = state.selectedSector !== null ? 'inline-block' : 'none';
+  document.getElementById('btnResetSector').style.display = (state.selectedSector !== null || state.search.trim()) ? 'inline-block' : 'none';
   document.getElementById('clearSearch').style.display = state.search ? 'block' : 'none';
 }}
+
+window.focusLeaderSector = function(idx) {{
+  if (state.selectedSector === idx && !state.search.trim()) {{
+    state.selectedSector = null;
+    state.headerSort = null;
+    document.getElementById('sortSelect').value = state.sort;
+  }} else {{
+    state.selectedSector = idx;
+    state.search = '';
+    document.getElementById('searchInput').value = '';
+    state.headerSort = 'rate';
+    document.getElementById('sortSelect').value = 'rate';
+  }}
+  render();
+  if (state.selectedSector !== null) {{
+    document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+}};
+
+window.focusLeaderTheme = function(term) {{
+  if (state.search.trim().toLowerCase() === term.toLowerCase()) {{
+    state.search = '';
+    document.getElementById('searchInput').value = '';
+    state.headerSort = null;
+    document.getElementById('sortSelect').value = state.sort;
+  }} else {{
+    state.search = term;
+    state.selectedSector = null;
+    document.getElementById('searchInput').value = term;
+    state.headerSort = 'rate';
+    document.getElementById('sortSelect').value = 'rate';
+  }}
+  render();
+  if (state.search) {{
+    document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+}};
 
 window.selectSector = function(idx) {{
   state.selectedSector = (state.selectedSector === idx) ? null : idx;
@@ -1299,6 +1585,10 @@ document.getElementById('hideSpac').addEventListener('change', e => {{
 }});
 document.getElementById('btnResetSector').addEventListener('click', () => {{
   state.selectedSector = null;
+  state.search = '';
+  document.getElementById('searchInput').value = '';
+  state.headerSort = null;
+  document.getElementById('sortSelect').value = state.sort;
   render();
 }});
 document.getElementById('btnTheme').addEventListener('click', () => {{
@@ -1335,7 +1625,7 @@ document.getElementById('btnCsv').addEventListener('click', () => {{
 }});
 
 async function fetchLiveFromWorker() {{
-  const base = LIVE_API_BASE.replace(/\/+$/, '');
+  const base = LIVE_API_BASE.replace(/\\/+$/, '');
   const ts = Date.now();
   const [trendRes, kpRes, kdRes] = await Promise.all([
     fetch(`${{base}}/api/trend?t=${{ts}}`, {{ cache: 'no-store' }}),
