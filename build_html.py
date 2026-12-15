@@ -762,7 +762,7 @@ def build_html(stocks):
   /* Sector Grid */
   .sector-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
     gap: 10px;
     margin-bottom: 24px;
   }}
@@ -790,11 +790,33 @@ def build_html(stocks):
   }}
   .sec-name {{
     font-weight: 700;
-    font-size: 0.94rem;
+    font-size: 0.93rem;
     display: flex;
     align-items: center;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
   }}
+  .updown-mini {{
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.71rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }}
+  .section-updown {{
+    font-size: 0.78rem;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }}
+  .up-cnt {{ color: var(--up); }}
+  .dn-cnt {{ color: var(--down); }}
   .sec-dot {{
     width: 9px;
     height: 9px;
@@ -1342,11 +1364,19 @@ function renderLeaders() {{
 function renderSectorGrid(baseList) {{
   const counts = new Array(SECTORS.length).fill(0);
   const kospiCounts = new Array(SECTORS.length).fill(0);
+  const upCounts = new Array(SECTORS.length).fill(0);
+  const dnCounts = new Array(SECTORS.length).fill(0);
   const caps = new Array(SECTORS.length).fill(0);
   for (const s of baseList) {{
-    counts[s[3]]++;
-    if (s[2] === 0) kospiCounts[s[3]]++;
-    caps[s[3]] += s[4];
+    const idx = s[3];
+    counts[idx]++;
+    if (s[2] === 0) kospiCounts[idx]++;
+    caps[idx] += s[4];
+    const r = parseFloat(s[6]);
+    if (!isNaN(r)) {{
+      if (r > 0) upCounts[idx]++;
+      else if (r < 0) dnCounts[idx]++;
+    }}
   }}
   const maxCount = Math.max(1, ...counts);
 
@@ -1356,6 +1386,8 @@ function renderSectorGrid(baseList) {{
     const c = counts[idx];
     const kp = kospiCounts[idx];
     const kd = c - kp;
+    const up = upCounts[idx];
+    const dn = dnCounts[idx];
     const active = state.selectedSector === idx ? 'active' : '';
     const special = sec.special ? 'special' : '';
     const pct = Math.round((c / maxCount) * 100);
@@ -1366,6 +1398,7 @@ function renderSectorGrid(baseList) {{
             <span class="sec-dot" style="background:${{sec.color}}"></span>
             <span>${{esc(sec.name)}}</span>
             ${{sec.special ? '<span class="special-tag">별도</span>' : ''}}
+            <span class="updown-mini" title="상승 ${{up}}종목 / 하락 ${{dn}}종목"><span class="up-cnt">▲${{up}}</span><span class="dn-cnt">▼${{dn}}</span></span>
           </div>
           <div class="sec-count">${{c}}</div>
         </div>
@@ -1427,6 +1460,14 @@ function renderContent(filtered) {{
     const sorted = sortList(items);
     const kp = sorted.filter(x => x[2] === 0).length;
     const kd = sorted.length - kp;
+    let upCnt = 0, dnCnt = 0;
+    for (const x of sorted) {{
+      const r = parseFloat(x[6]);
+      if (!isNaN(r)) {{
+        if (r > 0) upCnt++;
+        else if (r < 0) dnCnt++;
+      }}
+    }}
     const showAll = state.selectedSector === idx || state.search.trim().length > 0 || state.expandedSectors.has(idx);
     const limit = showAll ? sorted.length : Math.min(20, sorted.length);
     const rowsHtml = sorted.slice(0, limit).map(renderRow).join('');
@@ -1438,6 +1479,7 @@ function renderContent(filtered) {{
           <div class="section-head-left">
             <span class="sec-dot" style="background:${{sec.color}};width:11px;height:11px"></span>
             <span class="section-title">${{esc(sec.name)}}</span>
+            <span class="updown-mini section-updown" title="상승 ${{upCnt}}종목 / 하락 ${{dnCnt}}종목"><span class="up-cnt">▲${{upCnt}}</span><span class="dn-cnt">▼${{dnCnt}}</span></span>
             ${{sec.special ? '<span class="special-tag">별도 섹터</span>' : ''}}
             <span class="section-desc">${{esc(sec.desc)}}</span>
           </div>
