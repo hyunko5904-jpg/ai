@@ -953,6 +953,33 @@ def build_html(stocks):
     white-space: nowrap;
   }}
   .theme-chip:hover {{ border-color: var(--accent); color: var(--accent); }}
+  .theme-chip.active {{
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(56, 189, 248, 0.14);
+    font-weight: 700;
+  }}
+  .theme-more {{
+    font-size: 0.68rem;
+    color: var(--muted);
+    padding: 2px 4px;
+    white-space: nowrap;
+  }}
+  .sec-mini-chip {{
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }}
+  .sec-mini-chip:hover {{ border-color: var(--accent); color: var(--accent); }}
   .more-bar {{
     padding: 10px 18px;
     text-align: center;
@@ -1035,11 +1062,13 @@ const state = {{
   search: '',
   market: 'all',
   sort: 'cap',
-  headerSort: null, // null | 'cap' | 'rate'
+  headerSort: null, // null | 'cap' | 'rate' | 'tv'
   hideSpac: false,
   selectedSector: null, // null = all
+  selectedTheme: null,  // string theme name when viewing unified theme table
   expandedSectors: new Set()
 }};
+let CURRENT_TOP_THEMES = [];
 
 const SPAC_IDX = SECTORS.findIndex(s => s.name === '스팩(SPAC)');
 const BATTERY_IDX = SECTORS.findIndex(s => s.name === '2차전지');
@@ -1084,12 +1113,18 @@ function esc(str) {{
   return String(str || '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m]));
 }}
 
-function getFilteredStocks(ignoreSector = false) {{
+function getFilteredStocks(ignoreGroup = false) {{
   const q = state.search.trim().toLowerCase();
   return STOCKS.filter(s => {{
     if (state.hideSpac && s[3] === SPAC_IDX) return false;
     if (state.market !== 'all' && String(s[2]) !== state.market) return false;
-    if (!ignoreSector && state.selectedSector !== null && s[3] !== state.selectedSector) return false;
+    if (!ignoreGroup) {{
+      if (state.selectedTheme !== null) {{
+        if (!(s[9] || []).includes(state.selectedTheme)) return false;
+      }} else if (state.selectedSector !== null && s[3] !== state.selectedSector) {{
+        return false;
+      }}
+    }}
     if (q) {{
       const hay = (s[0] + ' ' + s[1] + ' ' + s[7] + ' ' + s[8] + ' ' + s[9].join(' ') + ' ' + SECTORS[s[3]].name).toLowerCase();
       if (!hay.includes(q)) return false;
@@ -1306,17 +1341,18 @@ function renderLeaders() {{
   }}
 
   const topSectors = scoreLeaderGroups(secMap, 3).slice(0, 2);
-  const topThemes = scoreLeaderGroups(themeMap, 5).slice(0, 2);
+  const topThemes = scoreLeaderGroups(themeMap, 4).slice(0, 2);
+  CURRENT_TOP_THEMES = topThemes.map(t => t.name);
 
   function buildCard(item, rank, kind) {{
     if (!item) return '';
     const isSector = kind === 'sector';
     const isActive = isSector
-      ? (state.selectedSector === item.sectorIdx && !state.search.trim())
-      : (state.search.trim().toLowerCase() === item.name.toLowerCase());
+      ? (state.selectedSector === item.sectorIdx && state.selectedTheme === null && !state.search.trim())
+      : (state.selectedTheme === item.name);
     const onClickJs = isSector
       ? `focusLeaderSector(${{item.sectorIdx}})`
-      : `focusLeaderTheme('${{esc(item.name)}}')`;
+      : `focusLeaderTheme(decodeURIComponent('${{encodeURIComponent(item.name)}}'))`;
     const surgeTxt = item.up20 > 0
       ? `+10%↑ ${{item.up10}}개 (+20%↑ ${{item.up20}})`
       : (item.up10 > 0 ? `+10%↑ ${{item.up10}}개` : `+5%↑ ${{item.up5}}개`);
@@ -1415,13 +1451,28 @@ function renderSectorGrid(baseList) {{
   document.getElementById('sectorGrid').innerHTML = html;
 }}
 
-function renderRow(s) {{
+function renderRow(s, showSectorCol = false) {{
   const mktBadge = s[2] === 0
     ? '<span class="mkt-badge mkt-kospi">KOSPI</span>'
     : '<span class="mkt-badge mkt-kosdaq">KOSDAQ</span>';
-  const themesHtml = (s[9] || []).slice(0, 3).map(t =>
-    `<span class="theme-chip" onclick="quickSearch('${{esc(t)}}')">${{esc(t)}}</span>`
-  ).join('');
+  const allThemes = (s[9] || []).slice();
+  allThemes.sort((a, b) => {{
+    const aPri = (a === state.selectedTheme ? 2 : (CURRENT_TOP_THEMES.includes(a) ? 1 : 0));
+    const bPri = (b === state.selectedTheme ? 2 : (CURRENT_TOP_THEMES.includes(b) ? 1 : 0));
+    return (bPri - aPri);
+  }});
+  const shown = allThemes.slice(0, 4);
+  const extraCnt = allThemes.length - shown.length;
+  const themesHtml = shown.map(t => {{
+    const act = state.selectedTheme === t ? 'active' : '';
+    return `<span class="theme-chip ${{act}}" onclick="selectTheme(decodeURIComponent('${{encodeURIComponent(t)}}'))">${{esc(t)}}</span>`;
+  }}).join('') + (extraCnt > 0 ? `<span class="theme-more" title="${{esc(allThemes.join(', '))}}">+${{extraCnt}}</span>` : '');
+
+  const sec = SECTORS[s[3]];
+  const sectorTd = showSectorCol
+    ? `<td><span class="sec-mini-chip" onclick="selectSector(${{s[3]}})" title="클릭하면 해당 섹터로 이동"><span class="sec-dot" style="background:${{sec.color}}"></span>${{esc(sec.name)}}</span></td>`
+    : '';
+
   return `
     <tr>
       <td>
@@ -1429,6 +1480,7 @@ function renderRow(s) {{
         <span class="code-txt">${{s[0]}}</span>
       </td>
       <td>${{mktBadge}}</td>
+      ${{sectorTd}}
       <td class="num">${{fmtCap(s[4])}}</td>
       <td class="num">${{s[5] ? esc(s[5]) + '원' : '-'}}</td>
       <td class="num">${{fmtRate(s[6])}}</td>
@@ -1444,6 +1496,58 @@ function renderContent(filtered) {{
   const area = document.getElementById('contentArea');
   if (filtered.length === 0) {{
     area.innerHTML = '<div class="empty-state">조건에 해당하는 종목이 없습니다.</div>';
+    return;
+  }}
+
+  // Unified single-table view when a Theme is selected (do NOT split by sector)
+  if (state.selectedTheme !== null) {{
+    const sorted = sortList(filtered);
+    const kp = sorted.filter(x => x[2] === 0).length;
+    const kd = sorted.length - kp;
+    let upCnt = 0, dnCnt = 0;
+    for (const x of sorted) {{
+      const r = parseFloat(x[6]);
+      if (!isNaN(r)) {{
+        if (r > 0) upCnt++;
+        else if (r < 0) dnCnt++;
+      }}
+    }}
+    const rowsHtml = sorted.map(s => renderRow(s, true)).join('');
+    area.innerHTML = `
+      <section class="section-block">
+        <div class="section-head">
+          <div class="section-head-left">
+            <span class="sec-dot" style="background:#f59e0b;width:11px;height:11px"></span>
+            <span class="section-title">테마 · ${{esc(state.selectedTheme)}}</span>
+            <span class="updown-mini section-updown" title="상승 ${{upCnt}}종목 / 하락 ${{dnCnt}}종목"><span class="up-cnt">▲${{upCnt}}</span><span class="dn-cnt">▼${{dnCnt}}</span></span>
+            <span class="section-desc">섹터 구분 없이 테마 내 전 종목 통합 정렬</span>
+          </div>
+          <div class="section-head-left">
+            <span class="section-badge">총 ${{sorted.length}}개 (코스피 ${{kp}} / 코스닥 ${{kd}})</span>
+            <button class="btn" style="padding:4px 10px;font-size:0.78rem" onclick="resetAllFilters()">전체 섹터 보기</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>종목명 / 코드</th>
+                <th>시장</th>
+                <th>섹터</th>
+                <th class="num th-sort ${{state.headerSort === 'cap' ? 'active' : ''}}" onclick="toggleHeaderSort('cap')" title="클릭: 시가총액 내림차순 / 재클릭: 원래대로">시가총액<span class="sort-ico">${{state.headerSort === 'cap' ? '▼' : '⇅'}}</span></th>
+                <th class="num">현재가</th>
+                <th class="num th-sort ${{state.headerSort === 'rate' ? 'active' : ''}}" onclick="toggleHeaderSort('rate')" title="클릭: 등락률 내림차순 / 재클릭: 원래대로">등락률<span class="sort-ico">${{state.headerSort === 'rate' ? '▼' : '⇅'}}</span></th>
+                <th class="num th-sort ${{state.headerSort === 'tv' ? 'active' : ''}}" onclick="toggleHeaderSort('tv')" title="클릭: 당일 거래대금 내림차순 / 재클릭: 원래대로">거래대금<span class="sort-ico">${{state.headerSort === 'tv' ? '▼' : '⇅'}}</span></th>
+                <th>세부업종</th>
+                <th>관련 테마</th>
+                <th>주요제품</th>
+              </tr>
+            </thead>
+            <tbody>${{rowsHtml}}</tbody>
+          </table>
+        </div>
+      </section>
+    `;
     return;
   }}
 
@@ -1470,7 +1574,7 @@ function renderContent(filtered) {{
     }}
     const showAll = state.selectedSector === idx || state.search.trim().length > 0 || state.expandedSectors.has(idx);
     const limit = showAll ? sorted.length : Math.min(20, sorted.length);
-    const rowsHtml = sorted.slice(0, limit).map(renderRow).join('');
+    const rowsHtml = sorted.slice(0, limit).map(s => renderRow(s, false)).join('');
     const remaining = sorted.length - limit;
 
     html += `
@@ -1520,22 +1624,33 @@ function renderContent(filtered) {{
 
 function render() {{
   const baseList = getFilteredStocks(true);
-  const filtered = getFilteredStocks(false);
   renderMarketTrend();
   renderLeaders();
+  const filtered = getFilteredStocks(false);
   renderSectorGrid(baseList);
   renderContent(filtered);
-  document.getElementById('btnResetSector').style.display = (state.selectedSector !== null || state.search.trim()) ? 'inline-block' : 'none';
+  document.getElementById('btnResetSector').style.display = (state.selectedSector !== null || state.selectedTheme !== null || state.search.trim()) ? 'inline-block' : 'none';
   document.getElementById('clearSearch').style.display = state.search ? 'block' : 'none';
 }}
 
+window.resetAllFilters = function() {{
+  state.selectedSector = null;
+  state.selectedTheme = null;
+  state.search = '';
+  document.getElementById('searchInput').value = '';
+  state.headerSort = null;
+  document.getElementById('sortSelect').value = state.sort;
+  render();
+}};
+
 window.focusLeaderSector = function(idx) {{
-  if (state.selectedSector === idx && !state.search.trim()) {{
+  if (state.selectedSector === idx && state.selectedTheme === null && !state.search.trim()) {{
     state.selectedSector = null;
     state.headerSort = null;
     document.getElementById('sortSelect').value = state.sort;
   }} else {{
     state.selectedSector = idx;
+    state.selectedTheme = null;
     state.search = '';
     document.getElementById('searchInput').value = '';
     state.headerSort = 'rate';
@@ -1548,26 +1663,36 @@ window.focusLeaderSector = function(idx) {{
 }};
 
 window.focusLeaderTheme = function(term) {{
-  if (state.search.trim().toLowerCase() === term.toLowerCase()) {{
-    state.search = '';
-    document.getElementById('searchInput').value = '';
+  if (state.selectedTheme === term) {{
+    state.selectedTheme = null;
     state.headerSort = null;
     document.getElementById('sortSelect').value = state.sort;
   }} else {{
-    state.search = term;
+    state.selectedTheme = term;
     state.selectedSector = null;
-    document.getElementById('searchInput').value = term;
+    state.search = '';
+    document.getElementById('searchInput').value = '';
     state.headerSort = 'rate';
     document.getElementById('sortSelect').value = 'rate';
   }}
   render();
-  if (state.search) {{
+  if (state.selectedTheme !== null) {{
+    document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+  }}
+}};
+
+window.selectTheme = function(term) {{
+  state.selectedTheme = (state.selectedTheme === term) ? null : term;
+  state.selectedSector = null;
+  render();
+  if (state.selectedTheme !== null) {{
     document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
   }}
 }};
 
 window.selectSector = function(idx) {{
-  state.selectedSector = (state.selectedSector === idx) ? null : idx;
+  state.selectedSector = (state.selectedSector === idx && state.selectedTheme === null) ? null : idx;
+  state.selectedTheme = null;
   render();
   if (state.selectedSector !== null) {{
     document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
@@ -1598,7 +1723,10 @@ document.getElementById('searchInput').addEventListener('input', e => {{
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => {{
     state.search = e.target.value;
-    if (state.search.trim()) state.selectedSector = null;
+    if (state.search.trim()) {{
+      state.selectedSector = null;
+      state.selectedTheme = null;
+    }}
     render();
   }}, 120);
 }});
@@ -1625,14 +1753,7 @@ document.getElementById('hideSpac').addEventListener('change', e => {{
   if (state.hideSpac && state.selectedSector === SPAC_IDX) state.selectedSector = null;
   render();
 }});
-document.getElementById('btnResetSector').addEventListener('click', () => {{
-  state.selectedSector = null;
-  state.search = '';
-  document.getElementById('searchInput').value = '';
-  state.headerSort = null;
-  document.getElementById('sortSelect').value = state.sort;
-  render();
-}});
+document.getElementById('btnResetSector').addEventListener('click', () => resetAllFilters());
 document.getElementById('btnTheme').addEventListener('click', () => {{
   document.body.classList.toggle('light');
   document.getElementById('btnTheme').textContent = document.body.classList.contains('light') ? '다크 모드' : '라이트 모드';

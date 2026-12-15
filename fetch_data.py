@@ -201,10 +201,25 @@ SELECTED_THEME_IDS = {
 }
 
 
+SKIP_THEME_IDS = {
+    228,  # 국내 상장 중국기업
+    284,  # 기업인수목적회사(SPAC)
+    567,  # 밸류업(24년 기업가치 제고계획 발표)
+    568,  # 코리아 밸류업 지수
+    571,  # 밸류업(25년 기업가치 제고계획 발표)
+    614,  # S7(삼성전자/SK하이닉스 등)
+}
+
+CUSTOM_THEME_CODES = {
+    # 지역화폐 핵심주 명시 보장 (코나아이, 쿠콘, 갤럭시아머니트리, 유라클, 웹케시)
+    "지역화폐": ["052400", "294570", "094480", "088340", "053580"],
+}
+
+
 def fetch_selected_themes():
-    # Also dynamically find 우주항공 theme ID
+    """Fetch ALL official Naver Finance themes (preserving canonical names in SELECTED_THEME_IDS)."""
     extra = {}
-    for p in range(1, 10):
+    for p in range(1, 20):
         rt = SESSION.get(f"https://m.stock.naver.com/api/stocks/theme?page={p}&pageSize=50", timeout=15)
         if rt.status_code != 200 or not rt.text.strip():
             break
@@ -212,18 +227,26 @@ def fetch_selected_themes():
         if not gs:
             break
         for g in gs:
-            if any(k in g["name"] for k in ["우주항공", "유리기판", "바이오디젤", "신재생", "친환경"]):
-                if g["no"] not in SELECTED_THEME_IDS:
-                    extra[g["no"]] = g["name"]
+            no = g["no"]
+            name = g["name"].strip()
+            if no in SKIP_THEME_IDS or name.startswith("밸류업("):
+                continue
+            if no not in SELECTED_THEME_IDS:
+                extra[no] = name
 
     all_t = {**SELECTED_THEME_IDS, **extra}
     code_to_themes = {}
-    with ThreadPoolExecutor(max_workers=10) as ex:
+    with ThreadPoolExecutor(max_workers=16) as ex:
         futs = [ex.submit(fetch_group_stocks, "theme", no, name) for no, name in all_t.items()]
         for fut in as_completed(futs):
             _, name, codes = fut.result()
             for c in codes:
                 code_to_themes.setdefault(c, []).append(name)
+
+    for t_name, codes in CUSTOM_THEME_CODES.items():
+        for c in codes:
+            code_to_themes.setdefault(c, []).append(t_name)
+
     return code_to_themes
 
 
