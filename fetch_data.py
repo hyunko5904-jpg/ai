@@ -7,7 +7,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import requests
 
 BASE_DIR = Path(__file__).resolve().parent
-HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+SEED_PATH = BASE_DIR / "krx_corps_seed.json"
+MIN_STOCKS_GUARD = 2000
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Referer": "https://kind.krx.co.kr/",
+}
 SESSION = requests.Session()
 SESSION.headers.update(HEADERS)
 
@@ -17,8 +22,14 @@ def fetch_kind_corplist():
     corps = {}
     for mkt_param, market_name in [("stockMkt", "KOSPI"), ("kosdaqMkt", "KOSDAQ")]:
         url = f"https://kind.krx.co.kr/corpgeneral/corpList.do?method=download&searchType=13&marketType={mkt_param}"
-        r = SESSION.get(url, timeout=20)
-        r.encoding = "euc-kr"
+        try:
+            r = SESSION.get(url, timeout=20)
+            if r.status_code != 200:
+                continue
+            r.encoding = "euc-kr"
+        except Exception as e:
+            print(f"   [WARN] KIND fetch failed for {market_name}: {e}")
+            continue
         rows = re.findall(r"<tr[^>]*>(.*?)</tr>", r.text, re.S)
         for row in rows[1:]:
             cols = [
@@ -42,6 +53,74 @@ def fetch_kind_corplist():
                 "price": "",
                 "change_rate": "",
                 "trading_value": 0,  # 백만원
+            }
+    return corps
+
+
+def save_seed(corps):
+    seed = {
+        c: [v["name"], v["market"], v.get("kind_industry", ""), v.get("products", "")]
+        for c, v in sorted(corps.items())
+    }
+    with open(SEED_PATH, "w", encoding="utf-8") as f:
+        json.dump(seed, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def build_fallback_corps_from_seed_and_naver(mv_map, ind_map):
+    """Fallback when KIND blocks overseas GitHub Actions IPs: use seed metadata + live Naver listings."""
+    seed = {}
+    if SEED_PATH.exists():
+        with open(SEED_PATH, encoding="utf-8") as f:
+            seed = json.load(f)
+
+    corps = {}
+    # 1. Keep active stocks from seed (filter out delisted ones no longer in Naver mv_map)
+    for code, meta in seed.items():
+        if mv_map and code not in mv_map:
+            continue
+        nv = mv_map.get(code, {})
+        corps[code] = {
+            "code": code,
+            "name": nv.get("stockName") or meta[0],
+            "market": nv.get("market") or meta[1],
+            "kind_industry": meta[2],
+            "products": meta[3],
+            "listing_date": "",
+            "naver_industry": "",
+            "themes": [],
+            "market_cap": 0,
+            "price": "",
+            "change_rate": "",
+            "trading_value": 0,
+        }
+
+    # 2. Discover brand-new IPO common stocks & SPACs from Naver marketValue
+    pref_suffixes = ("우", "우B", "우C", "1우", "2우B", "3우B")
+    for code, nv in mv_map.items():
+        if code in corps:
+            continue
+        if nv.get("stockEndType") != "stock":
+            continue
+        sname = nv.get("stockName", "")
+        if not sname:
+            continue
+        # Exclude preferred shares (KIND lists 1 primary issue per company; code ending != '0' is usually preferred)
+        if not code.endswith("0") and sname.endswith(pref_suffixes):
+            continue
+        if code in ind_map or "스팩" in sname or "리츠" in sname:
+            corps[code] = {
+                "code": code,
+                "name": sname,
+                "market": nv.get("market", "KOSDAQ"),
+                "kind_industry": ind_map.get(code, ""),
+                "products": "",
+                "listing_date": "",
+                "naver_industry": "",
+                "themes": [],
+                "market_cap": 0,
+                "price": "",
+                "change_rate": "",
+                "trading_value": 0,
             }
     return corps
 
@@ -254,7 +333,7 @@ def main():
     t0 = time.time()
     print("1. Fetching KIND corpList (KOSPI + KOSDAQ)...")
     corps = fetch_kind_corplist()
-    print(f"   KIND total: {len(corps)} (KOSPI={sum(1 for x in corps.values() if x['market']=='KOSPI')}, KOSDAQ={sum(1 for x in corps.values() if x['market']=='KOSDAQ')})")
+    print(f"   KIND direct total: {len(corps)}")
 
     print("2. Fetching Naver marketValue...")
     mv_map = fetch_naver_market_values()
@@ -263,6 +342,19 @@ def main():
     print("3. Fetching Naver industries (78 groups)...")
     ind_map = fetch_all_industries()
     print(f"   Naver industry mapped codes: {len(ind_map)}")
+
+    if len(corps) >= MIN_STOCKS_GUARD:
+        save_seed(corps)
+        print(f"   Saved fresh seed ({len(corps)} stocks) -> {SEED_PATH.name}")
+    else:
+        print("   [FALLBACK] KIND returned insufficient rows (overseas IP block). Syncing from seed + Naver live...")
+        corps = build_fallback_corps_from_seed_and_naver(mv_map, ind_map)
+        if len(corps) >= MIN_STOCKS_GUARD:
+            save_seed(corps)
+        print(f"   Fallback synced total: {len(corps)} (KOSPI={sum(1 for x in corps.values() if x['market']=='KOSPI')}, KOSDAQ={sum(1 for x in corps.values() if x['market']=='KOSDAQ')})")
+
+    if len(corps) < MIN_STOCKS_GUARD:
+        raise RuntimeError(f"Safety abort: collected only {len(corps)} stocks (< {MIN_STOCKS_GUARD}). Refusing to overwrite data!")
 
     print("4. Fetching Naver themes...")
     theme_map = fetch_selected_themes()

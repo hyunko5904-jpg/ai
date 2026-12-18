@@ -1898,6 +1898,9 @@ def main():
     with open(RAW_PATH, encoding="utf-8") as f:
         stocks = json.load(f)
 
+    if len(stocks) < 2000:
+        raise RuntimeError(f"Safety abort: refusing to build index.html with only {len(stocks)} stocks (< 2000)!")
+
     groups = defaultdict(list)
     for s in stocks:
         sec = classify(s)
