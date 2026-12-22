@@ -911,6 +911,7 @@ def build_html(stocks):
   }}
   tr:last-child td {{ border-bottom: none; }}
   tr:hover td {{ background: rgba(148, 163, 184, 0.06); }}
+  tr.row-highlight td {{ background: rgba(56, 189, 248, 0.12); }}
   .num {{ text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }}
   .stock-link {{
     color: var(--text);
@@ -1066,6 +1067,7 @@ const state = {{
   hideSpac: false,
   selectedSector: null, // null = all
   selectedTheme: null,  // string theme name when viewing unified theme table
+  highlightCode: null,  // stock code highlighted when jumping from search -> theme
   expandedSectors: new Set()
 }};
 let CURRENT_TOP_THEMES = [];
@@ -1465,16 +1467,17 @@ function renderRow(s, showSectorCol = false) {{
   const extraCnt = allThemes.length - shown.length;
   const themesHtml = shown.map(t => {{
     const act = state.selectedTheme === t ? 'active' : '';
-    return `<span class="theme-chip ${{act}}" onclick="selectTheme(decodeURIComponent('${{encodeURIComponent(t)}}'))">${{esc(t)}}</span>`;
+    return `<span class="theme-chip ${{act}}" onclick="selectTheme(decodeURIComponent('${{encodeURIComponent(t)}}'), '${{s[0]}}')">${{esc(t)}}</span>`;
   }}).join('') + (extraCnt > 0 ? `<span class="theme-more" title="${{esc(allThemes.join(', '))}}">+${{extraCnt}}</span>` : '');
 
   const sec = SECTORS[s[3]];
   const sectorTd = showSectorCol
     ? `<td><span class="sec-mini-chip" onclick="selectSector(${{s[3]}})" title="클릭하면 해당 섹터로 이동"><span class="sec-dot" style="background:${{sec.color}}"></span>${{esc(sec.name)}}</span></td>`
     : '';
+  const rowCls = (state.highlightCode && state.highlightCode === s[0]) ? 'row-highlight' : '';
 
   return `
-    <tr>
+    <tr class="${{rowCls}}">
       <td>
         <a class="stock-link" href="https://finance.naver.com/item/main.naver?code=${{s[0]}}" target="_blank" rel="noopener">${{esc(s[1])}}</a>
         <span class="code-txt">${{s[0]}}</span>
@@ -1636,6 +1639,7 @@ function render() {{
 window.resetAllFilters = function() {{
   state.selectedSector = null;
   state.selectedTheme = null;
+  state.highlightCode = null;
   state.search = '';
   document.getElementById('searchInput').value = '';
   state.headerSort = null;
@@ -1644,6 +1648,7 @@ window.resetAllFilters = function() {{
 }};
 
 window.focusLeaderSector = function(idx) {{
+  state.highlightCode = null;
   if (state.selectedSector === idx && state.selectedTheme === null && !state.search.trim()) {{
     state.selectedSector = null;
     state.headerSort = null;
@@ -1663,6 +1668,7 @@ window.focusLeaderSector = function(idx) {{
 }};
 
 window.focusLeaderTheme = function(term) {{
+  state.highlightCode = null;
   if (state.selectedTheme === term) {{
     state.selectedTheme = null;
     state.headerSort = null;
@@ -1681,9 +1687,18 @@ window.focusLeaderTheme = function(term) {{
   }}
 }};
 
-window.selectTheme = function(term) {{
-  state.selectedTheme = (state.selectedTheme === term) ? null : term;
-  state.selectedSector = null;
+window.selectTheme = function(term, fromCode = null) {{
+  const hadSearch = state.search.trim().length > 0;
+  if (state.selectedTheme === term && !hadSearch) {{
+    state.selectedTheme = null;
+    state.highlightCode = null;
+  }} else {{
+    state.selectedTheme = term;
+    state.selectedSector = null;
+    state.search = '';
+    document.getElementById('searchInput').value = '';
+    state.highlightCode = fromCode || null;
+  }}
   render();
   if (state.selectedTheme !== null) {{
     document.getElementById('contentArea').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
@@ -1691,6 +1706,7 @@ window.selectTheme = function(term) {{
 }};
 
 window.selectSector = function(idx) {{
+  state.highlightCode = null;
   state.selectedSector = (state.selectedSector === idx && state.selectedTheme === null) ? null : idx;
   state.selectedTheme = null;
   render();
@@ -1726,6 +1742,7 @@ document.getElementById('searchInput').addEventListener('input', e => {{
     if (state.search.trim()) {{
       state.selectedSector = null;
       state.selectedTheme = null;
+      state.highlightCode = null;
     }}
     render();
   }}, 120);
