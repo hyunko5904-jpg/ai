@@ -1458,9 +1458,10 @@ function renderRow(s, showSectorCol = false) {{
     ? '<span class="mkt-badge mkt-kospi">KOSPI</span>'
     : '<span class="mkt-badge mkt-kosdaq">KOSDAQ</span>';
   const allThemes = (s[9] || []).slice();
+  const sq = state.search.trim().toLowerCase();
   allThemes.sort((a, b) => {{
-    const aPri = (a === state.selectedTheme ? 2 : (CURRENT_TOP_THEMES.includes(a) ? 1 : 0));
-    const bPri = (b === state.selectedTheme ? 2 : (CURRENT_TOP_THEMES.includes(b) ? 1 : 0));
+    const aPri = (a === state.selectedTheme ? 3 : (sq && a.toLowerCase().includes(sq) ? 2 : (CURRENT_TOP_THEMES.includes(a) ? 1 : 0)));
+    const bPri = (b === state.selectedTheme ? 3 : (sq && b.toLowerCase().includes(sq) ? 2 : (CURRENT_TOP_THEMES.includes(b) ? 1 : 0)));
     return (bPri - aPri);
   }});
   const shown = allThemes.slice(0, 4);
